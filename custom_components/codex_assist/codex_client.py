@@ -10,18 +10,21 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+import httpx
+
 from .codex_image import image_model_quality, validate_image_size
 
 LOGGER = logging.getLogger(__name__)
 
 CODEX_BACKEND_BASE_URL = "https://chatgpt.com/backend-api/codex"
-CODEX_STREAM_TIMEOUT = 300
+CODEX_CONNECT_TIMEOUT = 15.0
+CODEX_STREAM_TIMEOUT = httpx.Timeout(300.0, connect=CODEX_CONNECT_TIMEOUT)
 # Bridge model function calls to the standalone endpoint also used by Codex CLI.
 # This avoids the hosted web_search server_error reported on the Codex backend,
 # without claiming all models have retired hosted search or exact CLI protocol parity.
 # Internal search-round text is withheld from the caller.
 CODEX_SEARCH_PATH = "alpha/search"
-CODEX_SEARCH_TIMEOUT = 60
+CODEX_SEARCH_TIMEOUT = httpx.Timeout(60.0, connect=CODEX_CONNECT_TIMEOUT)
 WEB_SEARCH_TOOL_NAME = "web_search"
 MAX_SEARCH_ROUNDS = 4
 MAX_SEARCH_CALLS = 4
@@ -537,7 +540,7 @@ class CodexClient:
             f"{self._base_url}/responses",
             headers=headers,
             json=payload,
-            timeout=300,
+            timeout=CODEX_STREAM_TIMEOUT,
         ) as response:
             if response.status_code != 200:
                 error = await _stream_response_error(response)

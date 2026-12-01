@@ -13,6 +13,7 @@ CODEX_DEVICE_AUTH_USER_CODE_URL = (
 )
 CODEX_DEVICE_AUTH_TOKEN_URL = "https://auth.openai.com/api/accounts/deviceauth/token"
 CODEX_DEVICE_VERIFICATION_URL = "https://auth.openai.com/codex/device"
+CODEX_AUTH_TIMEOUT = httpx.Timeout(30.0, connect=15.0)
 
 
 class AsyncPostClient(Protocol):
@@ -141,7 +142,7 @@ class CodexAuthClient:
 
     async def _post(self, url: str, **kwargs: Any) -> Any:
         try:
-            return await self._http_client.post(url, **kwargs)
+            return await self._http_client.post(url, timeout=CODEX_AUTH_TIMEOUT, **kwargs)
         except httpx.HTTPError as err:
             raise CodexAuthTemporaryError(
                 f"Codex authentication is temporarily unavailable ({type(err).__name__})"
