@@ -322,7 +322,10 @@ async def test_stream_turn_omits_reasoning_summary_when_off():
 
 
 @pytest.mark.asyncio
-async def test_stream_turn_omits_advanced_options_for_non_reasoning_models():
+@pytest.mark.parametrize(
+    "model", ["gpt-5.4", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-luna", "gpt-7", "gpt-10", "o3"]
+)
+async def test_stream_turn_posts_advanced_options_for_reasoning_models(model):
     response = FakeStreamResponse(200, _event({"type": "response.completed"}))
     http = FakeHttpClient(response)
     client = CodexClient(http_client=http, access_token="token-1")
@@ -330,7 +333,33 @@ async def test_stream_turn_omits_advanced_options_for_non_reasoning_models():
     deltas = [
         delta
         async for delta in client.stream_turn(
-            model="custom-fast-model",
+            model=model,
+            instructions="x",
+            input_items=[],
+            reasoning_effort="high",
+            reasoning_summary="auto",
+            text_verbosity="medium",
+        )
+    ]
+
+    assert deltas == []
+    payload = http.calls[0][2]["json"]
+    assert payload["reasoning"] == {"effort": "high", "summary": "auto"}
+    assert payload["include"] == ["reasoning.encrypted_content"]
+    assert payload["text"] == {"verbosity": "medium"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["custom-fast-model", "gpt-4o", "gpt-4.1"])
+async def test_stream_turn_omits_advanced_options_for_non_reasoning_models(model):
+    response = FakeStreamResponse(200, _event({"type": "response.completed"}))
+    http = FakeHttpClient(response)
+    client = CodexClient(http_client=http, access_token="token-1")
+
+    deltas = [
+        delta
+        async for delta in client.stream_turn(
+            model=model,
             instructions="x",
             input_items=[],
             reasoning_effort="low",
