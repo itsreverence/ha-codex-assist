@@ -708,7 +708,8 @@ def _extract_image_b64(value: Any) -> str | None:
 
 
 def _supports_reasoning_options(model: str) -> bool:
-    return model.startswith(("gpt-5", "o"))
+    gpt = re.match(r"gpt-(\d+)", model)
+    return (gpt is not None and int(gpt[1]) >= 5) or model.startswith("o")
 
 
 def codex_user_content_with_images(
