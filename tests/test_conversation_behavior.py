@@ -645,11 +645,11 @@ async def test_codex_input_replays_owned_native_items_without_reconstruction(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("search_count", [4, 8])
+@pytest.mark.parametrize("search_count", [4, 8, 42, 43])
 async def test_search_native_history_keeps_complete_pairs_at_24_item_trim(
     conversation_module, search_count,
 ):
-    """Trim whole user turns, never amputate reasoning or search call/output pairs."""
+    """Trim whole prior turns, never amputate reasoning or search call/output pairs."""
     def search_history(prefix, count):
         items = []
         for index in range(count):
@@ -676,15 +676,84 @@ async def test_search_native_history_keeps_complete_pairs_at_24_item_trim(
         FakeContent(role="user", content="new request"),
         FakeContent(role="assistant", native=CodexNativeState(newest_native)),
     ])
-    if search_count == 8:
-        with pytest.raises(ValueError, match="contains 26 items; maximum is 24"):
+    if search_count == 43:
+        with pytest.raises(ValueError, match="contains 131 items; maximum is 128"):
             await conversation_module._codex_input_from_chat_log(object(), chat_log)
         return
     replay = await conversation_module._codex_input_from_chat_log(object(), chat_log)
     assert replay == [{"role": "user", "content": "new request"}, *newest_native]
-    assert len(replay) <= 24
     assert [item["call_id"] for item in replay if item.get("type") == "function_call"] == [
         item["call_id"] for item in replay if item.get("type") == "function_call_output"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_active_tool_turn_keeps_every_round_past_the_history_budget(conversation_module):
+    """Search and HA tool rounds of one turn may pass 24 items; later turns trim it whole."""
+    def round_items(index):
+        return (
+            {"type": "reasoning", "encrypted_content": f"search-reasoning-{index}"},
+            {
+                "type": "function_call", "name": "web_search", "call_id": f"search-{index}",
+                "arguments": '{"queries":["synthetic"]}',
+            },
+            {"type": "function_call_output", "call_id": f"search-{index}", "output": "Fact"},
+            {"type": "reasoning", "encrypted_content": f"tool-reasoning-{index}"},
+            {
+                "type": "function_call", "name": "HassTurnOn", "call_id": f"call-{index}",
+                "arguments": '{"name":"Synthetic light"}',
+            },
+        )
+
+    def tool_output(index):
+        return {
+            "type": "function_call_output",
+            "call_id": f"call-{index}",
+            "output": json.dumps({"success": True}),
+        }
+
+    chat_log = FakeChatLog([
+        FakeContent(role="user", content="earlier request"),
+        FakeContent(role="assistant", content="Earlier answer."),
+        FakeContent(role="user", content="run the evening routine"),
+    ])
+    for index in range(conversation_module.MAX_TOOL_ITERATIONS):
+        await conversation_module._codex_input_from_chat_log(object(), chat_log)
+        chat_log.content.extend([
+            FakeContent(role="assistant", native=CodexNativeState(round_items(index))),
+            FakeContent(
+                role="tool_result", tool_call_id=f"call-{index}", tool_result={"success": True}
+            ),
+        ])
+
+    final_synthesis = await conversation_module._codex_input_from_chat_log(object(), chat_log)
+
+    assert final_synthesis == [
+        {"role": "user", "content": "run the evening routine"},
+        *[
+            item
+            for index in range(conversation_module.MAX_TOOL_ITERATIONS)
+            for item in (*round_items(index), tool_output(index))
+        ],
+    ]
+    assert len(final_synthesis) == 31
+
+    chat_log.content.extend([
+        FakeContent(
+            role="assistant",
+            native=CodexNativeState(
+                ({"type": "message", "role": "assistant", "content": []},)
+            ),
+        ),
+        FakeContent(role="user", content="what changed?"),
+        FakeContent(role="assistant", content="Five lights."),
+        FakeContent(role="user", content="thanks"),
+    ])
+
+    assert await conversation_module._codex_input_from_chat_log(object(), chat_log) == [
+        {"role": "user", "content": "what changed?"},
+        {"role": "assistant", "content": "Five lights."},
+        {"role": "user", "content": "thanks"},
     ]
 
 
