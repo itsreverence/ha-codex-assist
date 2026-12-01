@@ -102,12 +102,16 @@ The shared Conversation and AI Task adapter rejects successful exhaustion with
 neither nonblank text nor an allowed tool handoff, before publishing native
 state. Neither successful nor failed conversation responses attach a Sources card.
 
-Replay keeps whole user turns within a 24-item history budget. Older turns are
-dropped as complete groups, including their search and HA tool pairs. The current
-turn grows with each search and tool round, so it is always kept whole and may
-exceed that budget, up to 128 items. Beyond that, the owner fails explicitly rather
-than dropping evidence, splitting tool pairs, or stripping reasoning. Search
-retention does not implement the CLI's encrypted search-output or ref-ID protocol.
+Replay keeps whole user turns within a 24-item history budget when rebuilding
+input from the Home Assistant chat log. Older turns are dropped as complete
+groups, including their search and HA tool pairs. The current turn grows with
+each search and tool round, so it is always kept whole and may exceed that
+budget, up to 128 items when rebuilt from the chat log. Internal search rounds
+within a single `stream_turn` invocation append search calls and results directly
+before returning to the chat log. Beyond the 128-item chat-log ceiling, the owner
+fails explicitly rather than dropping evidence, splitting tool pairs, or
+stripping reasoning. Search retention does not implement the CLI's encrypted
+search-output or ref-ID protocol.
 
 ### Conversation error boundary
 
@@ -159,9 +163,10 @@ Both AI Task owners and the conversation owner report rejection before a model r
 User turns with blank instructions are omitted by the existing converter, including
 their attachments. This change does not add support for image-only blank turns.
 
-History conversion selects whole turns within the 24-item budget before reading
-images. Discarded attachments are never opened. Retained attachments follow the
-same rejection rules, and complete native reasoning and tool groups stay together.
+History conversion selects whole turns within the 24-item history budget (keeping
+the current turn whole up to 128 items) before reading images. Discarded
+attachments are never opened. Retained attachments follow the same rejection
+rules, and complete native reasoning and tool groups stay together.
 
 ## Authentication failures
 

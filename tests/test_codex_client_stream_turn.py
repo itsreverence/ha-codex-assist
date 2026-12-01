@@ -349,7 +349,7 @@ async def test_stream_turn_posts_advanced_options_for_reasoning_models(model):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model", ["custom-fast-model", "gpt-4o", "gpt-4.1"])
+@pytest.mark.parametrize("model", ["custom-fast-model", "gpt-4o", "gpt-4.1", "other-model"])
 async def test_stream_turn_omits_advanced_options_for_non_reasoning_models(model):
     response = FakeStreamResponse(200, _event({"type": "response.completed"}))
     http = FakeHttpClient(response)
