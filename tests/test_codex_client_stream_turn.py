@@ -4,7 +4,6 @@ import httpx
 import pytest
 
 from custom_components.codex_assist.codex_client import (
-    CODEX_STREAM_TIMEOUT,
     CodexAuthenticationError,
     CodexClient,
     CodexRateLimitError,
@@ -78,7 +77,7 @@ async def test_stream_turn_yields_text_deltas_and_posts_advanced_options():
     assert payload["reasoning"] == {"effort": "medium", "summary": "auto"}
     assert payload["include"] == ["reasoning.encrypted_content"]
     assert payload["text"] == {"verbosity": "low"}
-    assert http.calls[0][2]["timeout"] == CODEX_STREAM_TIMEOUT
+    assert http.calls[0][2]["timeout"] == httpx.Timeout(300.0, connect=15.0)
 
 
 @pytest.mark.asyncio
