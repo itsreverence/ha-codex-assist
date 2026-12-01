@@ -55,6 +55,10 @@ from .entity import CodexAssistSubentryEntity
 from .schema_compat import to_openapi
 
 MAX_TOOL_ITERATIONS = 5
+# Prior turns are trimmed whole to fit the history budget. The active turn grows with
+# each search and tool round, so it may exceed that budget up to its own ceiling.
+MAX_HISTORY_ITEMS = 24
+MAX_CURRENT_TURN_ITEMS = 128
 MAX_IMAGE_ATTACHMENT_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_ATTACHMENTS = 4
 MAX_TOTAL_IMAGE_ATTACHMENT_BYTES = 20 * 1024 * 1024
@@ -541,7 +545,11 @@ async def _codex_input_from_chat_log(
                     }
                 )
 
-    retained = _trim_codex_input_items(input_items, max_items=24)
+    retained = _trim_codex_input_items(
+        input_items,
+        max_items=MAX_HISTORY_ITEMS,
+        max_current_turn_items=MAX_CURRENT_TURN_ITEMS,
+    )
     for item in retained:
         if id(item) in attachments_by_item:
             images = await _async_image_attachments_for_codex(hass, attachments_by_item[id(item)])
@@ -553,8 +561,10 @@ def _trim_codex_input_items(
     input_items: list[dict[str, Any]],
     *,
     max_items: int,
+    max_current_turn_items: int | None = None,
 ) -> list[dict[str, Any]]:
-    if len(input_items) <= max_items:
+    current_turn_limit = max_items if max_current_turn_items is None else max_current_turn_items
+    if len(input_items) <= min(max_items, current_turn_limit):
         return input_items
 
     groups: list[list[dict[str, Any]]] = []
@@ -570,9 +580,9 @@ def _trim_codex_input_items(
     selected: list[list[dict[str, Any]]] = []
     selected_items = 0
     for group in reversed(groups):
-        if not selected and len(group) > max_items:
+        if not selected and len(group) > current_turn_limit:
             raise ValueError(
-                f"Current Codex turn contains {len(group)} items; maximum is {max_items}"
+                f"Current Codex turn contains {len(group)} items; maximum is {current_turn_limit}"
             )
         if selected and selected_items + len(group) > max_items:
             break

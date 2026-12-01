@@ -2,6 +2,7 @@ import base64
 import copy
 import json
 
+import httpx
 import pytest
 
 from custom_components.codex_assist.codex_client import CodexClient
@@ -110,6 +111,7 @@ async def test_generate_image_uses_codex_responses_image_generation_tool():
     assert method == "POST"
     assert url == "https://chatgpt.com/backend-api/codex/responses"
     assert kwargs["headers"]["Accept"] == "text/event-stream"
+    assert kwargs["timeout"] == httpx.Timeout(300.0, connect=15.0)
     assert payload["model"] == "gpt-5.4"
     assert payload["input"] == expected_input
     assert payload["stream"] is True

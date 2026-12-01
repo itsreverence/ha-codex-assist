@@ -57,6 +57,7 @@ async def test_request_device_code_posts_codex_json_request_and_returns_pairing_
             {
                 "json": {"client_id": "app_EMoamEEZ73f0CkXaXp7hrann"},
                 "headers": {"Content-Type": "application/json"},
+                "timeout": httpx.Timeout(30.0, connect=15.0),
             },
         )
     ]
@@ -92,6 +93,7 @@ async def test_poll_device_code_returns_none_while_authorization_is_pending(stat
                     "user_code": "ABCD-EFGH",
                 },
                 "headers": {"Content-Type": "application/json"},
+                "timeout": httpx.Timeout(30.0, connect=15.0),
             },
         )
     ]
@@ -151,6 +153,7 @@ async def test_exchange_authorization_code_posts_form_and_returns_tokens():
                     "code_verifier": "verifier-1",
                 },
                 "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+                "timeout": httpx.Timeout(30.0, connect=15.0),
             },
         )
     ]

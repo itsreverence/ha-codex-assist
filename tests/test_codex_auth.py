@@ -56,6 +56,7 @@ async def test_refresh_uses_openai_token_endpoint_and_returns_new_tokens():
                     "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
                 },
                 "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+                "timeout": httpx.Timeout(30.0, connect=15.0),
             },
         )
     ]

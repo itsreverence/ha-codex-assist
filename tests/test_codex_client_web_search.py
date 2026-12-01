@@ -191,11 +191,16 @@ async def test_stream_turn_runs_search_and_hides_search_round_from_caller():
     url, kwargs = http.search_calls[0]
     assert url == "https://chatgpt.com/backend-api/codex/alpha/search"
     assert kwargs["headers"]["Accept"] == "application/json"
+    assert kwargs["timeout"] == httpx.Timeout(60.0, connect=15.0)
     assert kwargs["json"]["model"] == "gpt-test"
     assert kwargs["json"]["commands"] == {"search_query": [{"q": "example domains"}]}
     assert kwargs["json"]["settings"]["user_location"] == location
     assert kwargs["json"]["settings"]["external_web_access"] is True
 
+    assert all(
+        kwargs["timeout"] == httpx.Timeout(300.0, connect=15.0)
+        for _method, _url, kwargs in http.stream_calls
+    )
     second_input = http.stream_calls[1][2]["json"]["input"]
     assert second_input[-3:-1] == [reasoning, search_call]
     assert second_input[-1]["type"] == "function_call_output"
