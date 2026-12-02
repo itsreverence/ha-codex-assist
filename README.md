@@ -4,11 +4,13 @@
   <img src="assets/codex-assist-icon.png" alt="Codex Assist icon" width="128" height="128">
 </p>
 
+<!-- ha-marketplace:exclude-start -->
 <p align="center">
   <a href="https://github.com/itsreverence/ha-codex-assist/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/itsreverence/ha-codex-assist?style=for-the-badge"></a>
   <a href="https://github.com/itsreverence/ha-codex-assist/actions"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/itsreverence/ha-codex-assist/ci.yml?branch=main&style=for-the-badge&label=CI"></a>
   <a href="https://www.home-assistant.io/integrations/marketplace/"><img alt="Available in the Marketplace and HACS" src="https://img.shields.io/badge/Marketplace%20%7C%20HACS-Default-41BDF5?style=for-the-badge"></a>
 </p>
+<!-- ha-marketplace:exclude-end -->
 
 Use OpenAI Codex / ChatGPT as a Home Assistant Assist conversation agent and AI Task provider.
 
@@ -18,13 +20,16 @@ Codex Assist signs in with Codex-style ChatGPT device-code auth. By default it k
 
 ## Quick start
 
-You need Home Assistant `2026.6.0` or newer and a ChatGPT account or plan with Codex access. Home Assistant `2026.11` and newer install it from the built-in [Marketplace](https://www.home-assistant.io/integrations/marketplace/). Older versions need [HACS](https://www.hacs.xyz/docs/use/download/download/).
+You need Home Assistant `2026.6.0` or newer and a ChatGPT account or plan with Codex access.
+
+<!-- ha-marketplace:exclude-start -->
+Home Assistant `2026.11` and newer install it from the built-in [Marketplace](https://www.home-assistant.io/integrations/marketplace/). Older versions need [HACS](https://www.hacs.xyz/docs/use/download/download/).
 
 [![Open in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=itsreverence&repository=ha-codex-assist&category=integration)
 [![Open HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=itsreverence&repository=ha-codex-assist&category=integration)
 [![Add the Codex Assist integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=codex_assist)
 
-### 1. Install
+### Install
 
 Codex Assist is in the default catalog, so you do not add a custom repository.
 
@@ -40,12 +45,13 @@ On Home Assistant `2026.10` or older:
 3. Restart Home Assistant.
 
 If it does not appear after a new release or a catalog change, try again later. Updates through either one need a Home Assistant restart.
+<!-- ha-marketplace:exclude-end -->
 
-### 2. Sign in
+### Sign in
 
 Sign-in uses a device code, so you approve it in a browser. The browser can be on any device.
 
-1. Go to **Settings → Devices & services → Add integration**, or use the button above. Search for **Codex Assist** and select it.
+1. Go to **Settings → Devices & services → Add integration**, search for **Codex Assist**, and select it.
 2. Select **Submit**. Home Assistant shows a web address and a short code.
 3. Open that address in a browser, sign in to ChatGPT, and enter the code within 15 minutes.
 4. Return to Home Assistant and select **Submit**. If it says the code has not been approved yet, wait a few seconds and select **Submit** again. If the code has expired, select **Submit** for a new one.
@@ -55,13 +61,13 @@ If sign-in does not start or the code page reports an error, device-code login m
 
 Codex Assist supports one sign-in. To change accounts or sign in again, use **Reconfigure** on the existing entry.
 
-### 3. Choose Codex Assist in your pipeline
+### Choose Codex Assist in your pipeline
 
 1. Go to **Settings → Voice assistants**.
 2. Open an existing assistant, or select **Add assistant**.
 3. Set **Conversation agent** to **Codex Assist**.
 
-### 4. Try a safe first request
+### Try a safe first request
 
 Expose one harmless entity to Assist before you ask anything. A single light or a read-only sensor is a good choice. Open **Settings → Voice assistants** and use the **Expose** tab. [Safe Entity Exposure](https://github.com/itsreverence/ha-codex-assist/wiki/Safe-Entity-Exposure) has the steps and the entities to keep unexposed.
 
