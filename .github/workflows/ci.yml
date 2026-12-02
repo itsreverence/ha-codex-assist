@@ -80,7 +80,7 @@ jobs:
         run: python -m pytest tests_ha -q
 
   ha-current:
-    name: Home Assistant 2026.11 stable contract tests
+    name: Home Assistant 2026.12 stable contract tests
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository

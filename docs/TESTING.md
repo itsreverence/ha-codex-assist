@@ -37,7 +37,7 @@ CI tests compatibility boundaries rather than every monthly or patch release:
 - **2026.8.3** exercises the legacy converter immediately before the Probatio transition.
 - **2026.9.0** exercises Probatio with the old tool-result API.
 - **2026.10.4** exercises `ToolResult` and no converter exports on the original `httpx`.
-- **2026.11.1** exercises the current stable release, where Home Assistant aliases `httpx` to `httpx2`.
+- **2026.12.0** exercises the current stable release, where Home Assistant aliases `httpx` to `httpx2`.
 
 These checks do not establish that every omitted release, including 2026.7,
 has been tested. Add a version when a relevant API change or reported regression
@@ -169,7 +169,7 @@ with the current HA environment's python:
 .venv-ha/bin/python scripts/check_mutations.py --suite ha
 ```
 
-CI runs this suite in the Home Assistant 2026.11 job, and the fast suite (token
+CI runs this suite in the Home Assistant 2026.12 job, and the fast suite (token
 rotation and tool-call parsing, `--suite fast`) in the main test job. Each
 mutation prints one status:
 
