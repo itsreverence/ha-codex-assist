@@ -6,6 +6,7 @@ import pytest
 
 from custom_components.codex_assist.codex_auth import CodexAuthTemporaryError, CodexTokenSet
 from custom_components.codex_assist.codex_client import CodexRateLimitError
+from custom_components.codex_assist.codex_usage import UsageTracker
 from tests.ha_fakes import install_homeassistant_fakes
 
 
@@ -177,6 +178,8 @@ async def test_handle_message_reports_friendly_usage_limit_without_status_code(
     chat_log = FakeHandleMessageChatLog()
 
     class ResolvedCoordinator:
+        usage_tracker = UsageTracker()
+
         async def resolve(self, *args, **kwargs):
             return await resolve_tokens()
 
