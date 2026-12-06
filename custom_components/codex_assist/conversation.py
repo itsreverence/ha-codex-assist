@@ -189,10 +189,17 @@ class CodexAssistConversationEntity(
             )
             return conversation.async_get_result_from_chat_log(user_input, chat_log)
 
+        usage = runtime_token_coordinator(self.entry).usage_tracker
         codex = CodexClient(
             http_client=http_client,
             access_token=tokens.access_token,
             session_id=codex_session_id(self.subentry.subentry_id),
+            on_usage=usage.record_turn_usage,
+            on_rate_limits=(
+                usage.passive_quota_recorder()
+                if tokens.access_token == self.entry.data.get("access_token")
+                else None
+            ),
         )
         try:
             for _iteration in range(MAX_TOOL_ITERATIONS + 1):

@@ -16,13 +16,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from homeassistant.helpers.event import async_track_time_interval
 
     from .codex_models import MODEL_CACHE_SECONDS
+    from .codex_usage import USAGE_CHECK_INTERVAL_SECONDS
     from .model_discovery import async_entry_model_catalog
+    from .usage_refresh import async_refresh_entry_usage
 
     _adopt_v1_entities(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(
         entry,
-        (Platform.CONVERSATION, Platform.AI_TASK),
+        (Platform.CONVERSATION, Platform.AI_TASK, Platform.SENSOR),
     )
 
     async def refresh_models(_now) -> None:
@@ -30,6 +32,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(
         async_track_time_interval(hass, refresh_models, timedelta(seconds=MODEL_CACHE_SECONDS))
+    )
+
+    async def refresh_usage(_now) -> None:
+        await async_refresh_entry_usage(hass, entry)
+
+    entry.async_on_unload(
+        async_track_time_interval(
+            hass, refresh_usage, timedelta(seconds=USAGE_CHECK_INTERVAL_SECONDS)
+        )
     )
 
     loaded_subentries = _subentry_snapshot(entry)
@@ -48,7 +59,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     return await hass.config_entries.async_unload_platforms(
         entry,
-        (Platform.CONVERSATION, Platform.AI_TASK),
+        (Platform.CONVERSATION, Platform.AI_TASK, Platform.SENSOR),
     )
 
 

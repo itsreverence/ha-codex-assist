@@ -843,31 +843,40 @@ async def test_reconfigure_preserves_saved_model_when_account_list_changes(hass,
     assert entry.subentries[subentry.subentry_id].data["text_verbosity"] == "low"
 
 
-async def test_periodic_discovery_is_cancelled_when_entry_unloads(hass, monkeypatch):
+async def test_periodic_refreshes_are_cancelled_when_entry_unloads(hass, monkeypatch):
     from datetime import timedelta
     from unittest.mock import AsyncMock, Mock
 
-    cancel = Mock()
-    callbacks = []
+    cancels = {}
+    callbacks = {}
 
     def track(hass_arg, callback, interval):
         assert hass_arg is hass
-        assert interval == timedelta(hours=6)
-        callbacks.append(callback)
-        return cancel
+        callbacks[interval] = callback
+        return cancels.setdefault(interval, Mock())
 
-    refresh = AsyncMock()
+    refresh_models = AsyncMock()
+    refresh_usage = AsyncMock()
     monkeypatch.setattr("homeassistant.helpers.event.async_track_time_interval", track)
     monkeypatch.setattr(
-        "custom_components.codex_assist.model_discovery.async_entry_model_catalog", refresh
+        "custom_components.codex_assist.model_discovery.async_entry_model_catalog",
+        refresh_models,
+    )
+    monkeypatch.setattr(
+        "custom_components.codex_assist.usage_refresh.async_refresh_entry_usage", refresh_usage
     )
     entry = await _setup_entry(hass)
-    assert len(callbacks) == 1
-    refresh.assert_not_awaited()
-    await callbacks[0](None)
-    refresh.assert_awaited_once_with(hass, entry)
+    models, usage = timedelta(hours=6), timedelta(minutes=5)
+    assert set(callbacks) == {models, usage}
+    refresh_models.assert_not_awaited()
+    refresh_usage.assert_not_awaited()
+    await callbacks[models](None)
+    refresh_models.assert_awaited_once_with(hass, entry)
+    await callbacks[usage](None)
+    refresh_usage.assert_awaited_once_with(hass, entry)
     assert await hass.config_entries.async_unload(entry.entry_id)
-    cancel.assert_called_once()
+    for cancel in cancels.values():
+        cancel.assert_called_once()
 
 
 async def test_v1_entry_migrates_settings_and_keeps_entity_ids(
@@ -941,7 +950,11 @@ async def test_v1_entry_migrates_settings_and_keeps_entity_ids(
         assert registry_entry.config_subentry_id == subentry.subentry_id
         assert registry_entry.unique_id == subentry.subentry_id
         assert hass.states.get(entity_id) is not None
-    assert len(er.async_entries_for_config_entry(entity_registry, entry.entry_id)) == 2
+    agent_rows = [
+        row for row in er.async_entries_for_config_entry(entity_registry, entry.entry_id)
+        if row.domain != "sensor"
+    ]
+    assert len(agent_rows) == 2
     assert await _reply(hass, "conversation.renamed_agent", monkeypatch, "Still here.") == (
         "Still here."
     )
@@ -1080,7 +1093,11 @@ async def test_v2_entry_adopts_v1_registry_rows_left_by_an_unsaved_registry(
         subentry = subentry_of(entry, subentry_type)
         assert entity_registry.async_get(entity_id).unique_id == subentry.subentry_id
         assert hass.states.get(entity_id) is not None
-    assert len(er.async_entries_for_config_entry(entity_registry, entry.entry_id)) == 2
+    agent_rows = [
+        row for row in er.async_entries_for_config_entry(entity_registry, entry.entry_id)
+        if row.domain != "sensor"
+    ]
+    assert len(agent_rows) == 2
 
 
 async def test_entry_agent_id_stays_on_the_first_agent_after_adding_another(
