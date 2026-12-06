@@ -6,13 +6,20 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
 
 from .codex_image import image_model_quality, validate_image_size
+from .codex_usage import (
+    CodexQuotaSnapshot,
+    CodexTurnUsage,
+    parse_rate_limit_event,
+    parse_rate_limit_headers,
+    parse_turn_usage_event,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -296,11 +303,15 @@ class CodexClient:
         access_token: str,
         base_url: str = CODEX_BACKEND_BASE_URL,
         session_id: str | None = None,
+        on_usage: Callable[[CodexTurnUsage], None] | None = None,
+        on_rate_limits: Callable[[CodexQuotaSnapshot], None] | None = None,
     ) -> None:
         self._http_client = http_client
         self._access_token = access_token
         self._base_url = base_url.rstrip("/")
         self._session_id = session_id
+        self._on_usage = on_usage
+        self._on_rate_limits = on_rate_limits
 
     def with_access_token(self, access_token: str) -> CodexClient:
         """Return a client for the same session that uses a refreshed access token."""
@@ -309,6 +320,8 @@ class CodexClient:
             access_token=access_token,
             base_url=self._base_url,
             session_id=self._session_id,
+            on_usage=self._on_usage,
+            on_rate_limits=self._on_rate_limits,
         )
 
     def _responses_request(
@@ -319,6 +332,21 @@ class CodexClient:
             headers["session_id"] = self._session_id
             payload = {**payload, "prompt_cache_key": self._session_id}
         return headers, payload
+
+    def _observe_headers(self, response: Any) -> None:
+        # A rate-limited response carries the quota that rejected it.
+        if self._on_rate_limits is not None and (
+            quota := parse_rate_limit_headers(response.headers)
+        ) is not None:
+            self._on_rate_limits(quota)
+
+    def _observe_event(self, event: dict[str, Any]) -> None:
+        if self._on_rate_limits is not None and (
+            quota := parse_rate_limit_event(event)
+        ) is not None:
+            self._on_rate_limits(quota)
+        if self._on_usage is not None and (usage := parse_turn_usage_event(event)) is not None:
+            self._on_usage(usage)
 
     async def stream_turn(
         self,
@@ -484,6 +512,7 @@ class CodexClient:
             json=payload,
             timeout=CODEX_STREAM_TIMEOUT,
         ) as response:
+            self._observe_headers(response)
             if response.status_code != 200:
                 error = await _stream_response_error(response)
                 if response.status_code == 401 or error.code == "token_invalidated":
@@ -498,7 +527,7 @@ class CodexClient:
 
             call_items: list[dict[str, Any]] = []
             text_ledger = _ResponseTextLedger()
-            async for event in _aiter_completed_response_events(response):
+            async for event in _aiter_completed_response_events(response, self._observe_event):
                 for text in text_ledger.observe(event):
                     yield CodexTextDelta(text)
                 item = event.get("item")
@@ -542,6 +571,7 @@ class CodexClient:
             json=payload,
             timeout=CODEX_STREAM_TIMEOUT,
         ) as response:
+            self._observe_headers(response)
             if response.status_code != 200:
                 error = await _stream_response_error(response)
                 if response.status_code == 401 or error.code == "token_invalidated":
@@ -554,7 +584,7 @@ class CodexClient:
                     f"Codex image request failed with status {response.status_code}: {error.detail}"
                 )
 
-            async for event in _aiter_completed_response_events(response):
+            async for event in _aiter_completed_response_events(response, self._observe_event):
                 found = _extract_image_b64(event)
                 if found:
                     image_b64 = found
@@ -916,10 +946,14 @@ def _token_count(details: Any, key: str) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-async def _aiter_completed_response_events(response: Any) -> AsyncIterator[dict[str, Any]]:
+async def _aiter_completed_response_events(
+    response: Any, observe: Callable[[dict[str, Any]], None] | None = None
+) -> AsyncIterator[dict[str, Any]]:
     async for event in _aiter_sse_events(response):
         if stream_error := _stream_event_exception(event):
             raise stream_error
+        if observe is not None:
+            observe(event)
         completed = event.get("type") == "response.completed"
         if completed:
             _log_usage(event)

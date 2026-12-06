@@ -157,5 +157,45 @@
         "no_models": "Your account returned no visible models. Try again later."
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "primary_usage": {
+        "name": "5-hour usage"
+      },
+      "primary_reset": {
+        "name": "5-hour usage reset"
+      },
+      "secondary_usage": {
+        "name": "Weekly usage"
+      },
+      "secondary_reset": {
+        "name": "Weekly usage reset"
+      },
+      "bonus_resets": {
+        "name": "Bonus resets"
+      },
+      "extra_credits": {
+        "name": "Extra credits"
+      },
+      "input_tokens": {
+        "name": "Input tokens"
+      },
+      "cached_input_tokens": {
+        "name": "Cached input tokens"
+      },
+      "output_tokens": {
+        "name": "Output tokens"
+      },
+      "reasoning_tokens": {
+        "name": "Reasoning tokens"
+      },
+      "cache_hit_rate": {
+        "name": "Prompt cache hit rate"
+      },
+      "requests": {
+        "name": "Model requests"
+      }
+    }
   }
 }

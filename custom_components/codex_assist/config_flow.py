@@ -167,7 +167,7 @@ class CodexAssistConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if self.source == config_entries.SOURCE_REAUTH
                 else self._get_reconfigure_entry()
             )
-            _clear_model_cache(entry)
+            _forget_previous_sign_in(entry)
             # Entities read credentials at request time, so no reload is needed.
             return self.async_update_and_abort(entry, data_updates=credentials)
 
@@ -267,8 +267,10 @@ def _user_schema() -> vol.Schema:
     return vol.Schema({})
 
 
-def _clear_model_cache(entry) -> None:
-    runtime_token_coordinator(entry).model_cache.clear()
+def _forget_previous_sign_in(entry) -> None:
+    coordinator = runtime_token_coordinator(entry)
+    coordinator.model_cache.clear()
+    coordinator.usage_tracker.clear_quota()
 
 
 class CodexAssistSubentryFlow(config_entries.ConfigSubentryFlow):

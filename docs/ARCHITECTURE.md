@@ -18,6 +18,7 @@ flowchart LR
     Codex --> Search[Optional web search on the Codex search endpoint]
     Search --> Codex
     Codex --> TaskResult[Text, structured data, or generated image]
+    Codex --> Usage[Diagnostic usage sensors]
 
     Reply --> Assist
     TaskResult --> AITask
@@ -32,7 +33,8 @@ flowchart LR
 - **Model discovery** uses only visible model IDs returned for the signed-in account. An entry-scoped, in-memory cache survives temporary failures; a small, explicitly unverified fallback list is used only before a successful result.
 - **Conversation agents** register one conversation entity per `conversation` subentry, such as `conversation.codex_assist`, for Home Assistant Assist pipelines. Each agent reads its subentry settings at request time.
 - **AI Task entity** registers a native provider per `ai_task_data` subentry for text, structured data, supported image attachments, and image generation. It uses fixed AI Task instructions, not a conversation agent's prompt.
-- **Runtime token coordinator** serializes refresh-token rotation per config entry. Concurrent Conversation and AI Task requests reuse the winning refresh instead of invalidating one another. The coordinator outlives entry reloads, so a request that is still refreshing keeps the lock that later requests wait on. Its in-memory model list and retry backoff also survive a reload. Reauthentication and reconfiguration still clear them.
+- **Runtime token coordinator** serializes refresh-token rotation per config entry. Concurrent Conversation and AI Task requests reuse the winning refresh instead of invalidating one another. The coordinator outlives entry reloads, so a request that is still refreshing keeps the lock that later requests wait on. Its in-memory model list, usage tracker, and retry backoff also survive a reload. Reauthentication and reconfiguration still clear the model list and the account quota.
+- **Usage sensors** are diagnostic sensors on one service device for the sign-in. They show the account's quota windows, bonus resets, and extra credits, and this instance's token, cache, and request totals. See [Usage sensors](#usage-sensors).
 - **Codex client** sends requests to the Codex-compatible service interface and normalizes its response stream. Text/tool and image streams share a completion reader. Success requires `response.completed`; EOF or `[DONE]` alone is not success. The reader stops at completion without waiting for the connection to close and preserves explicit backend error classifications. Text can stream before completion, but tool calls are held until completion so a truncated response cannot dispatch native actions. Each tool call comes from its completed `function_call` item in `response.output_item.done`, as in Codex CLI. Argument deltas and `response.function_call_arguments.done` are ignored. A completed call without a call ID, a name, or arguments that parse to a JSON object, or one that repeats an earlier call ID, fails the turn instead of running. An interrupted image stream fails even if it supplied a preview. Existing preview-image acceptance after completion is unchanged.
 - **Native transcript state** retains completed provider output items for stateless replay. The state is deep-copy isolated and remains opaque to normal Home Assistant logs, listeners, and conversation traces, which receive only redacted metadata.
 - **Hosted web search** is an explicit option. To avoid reported failures of the built-in search tool on the Codex backend, the client offers a `web_search` function and sends its calls to `alpha/search`, an undocumented endpoint also used by Codex CLI. This is a restricted query/direct-URL adapter, not an implementation of the CLI's complete search protocol. Each `stream_turn` invocation allows at most four search calls across four rounds, then removes the search tool for synthesis; a batch exceeding the remaining call budget or a search call after removal fails explicitly. A Home Assistant tool handoff ends that invocation. Search-only rounds stay inside the client: their text and annotations are withheld from visible output, while their complete ordinary function-call/output history, messages, and reasoning items are retained privately in `CodexNativeState`. That evidence is replayed after an HA tool handoff and on later user turns even when the final answer omits searched facts or URLs. In mixed search and HA rounds, HA tools take priority: search calls are not executed but receive explicit skipped outputs, preserving call/output closure and the round's reasoning. Consequently, search-enabled answer text waits for response completion while search remains available. Results use the Home Assistant country setting. Search text, including URLs, remains available to the model. Completed provider items retain their raw annotations for private replay. The integration does not extract citations or attach a separate Sources card. Native search-reference continuation and full-page extraction are not promised.
@@ -249,7 +251,49 @@ not a public contract and may change.
 
 Each completed response logs its token usage at debug level for the
 `custom_components.codex_assist.codex_client` logger: input, cached input,
-output, and reasoning tokens. The log line contains counts only.
+output, and reasoning tokens. The log line contains counts only. The same
+counts feed the token sensors.
+
+## Usage sensors
+
+`codex_usage.py` parses quota and token usage into frozen types at the backend
+boundary and keeps them in the entry's `UsageTracker`, which lives on the
+runtime token coordinator and survives reloads. The parsers read only the fields
+they name. The usage endpoint also returns the account's email, user ID, and
+account ID, and those are never read.
+
+Quota has three sources:
+
+- the `x-codex-*` headers of every Responses request, a rate-limited (HTTP 429)
+  one included, parsed as Codex CLI's `rate_limits.rs` does;
+- default-account `codex.rate_limits` stream events (model-specific named limit
+  buckets are ignored);
+- a poll of `GET /backend-api/wham/usage`, the only source of bonus resets and
+  the `allowed` and `limit_reached` flags.
+
+Windows are classified by duration so single-window weekly plans populate the
+weekly sensors instead of the 5-hour sensors. Headers and events overlay the
+fields they carry onto the last poll without erasing an existing reset time on a
+partial window update. A poll replaces the whole snapshot. The entry checks
+every 5 minutes whether a poll is due: 15 minutes after a success, 5 minutes
+after a failure, and 15 minutes after HTTP 429 or a rejected sign-in. Setup does
+not poll, so the first poll comes at the first check. Polls resolve and refresh
+credentials through the token coordinator with one retry after a 401, like model
+discovery, and never start reauthentication. Reauthentication and
+reconfiguration clear the quota and its backoff, and in-flight polls and streams
+from the previous sign-in are discarded by generation so the previous account's
+quota never shows.
+
+The token sensors add the `response.completed` usage of every Conversation and
+AI Task response, including tool rounds, search rounds, and image generation.
+They are `total_increasing` and continue from their last state after a restart.
+Each counter adds its restored value once per tracker, so a reload does not
+count it again. The cache hit rate is cached input tokens over input tokens
+across those totals and persists both totals in its own restore state so it
+survives restarts even if either counter entity is disabled. The totals belong
+to this Home Assistant instance, not the account, and reauthentication keeps
+them. The quota fields come from the same undocumented service interface as the
+rest of the integration and may change.
 
 ## Security boundary
 

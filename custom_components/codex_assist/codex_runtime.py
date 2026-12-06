@@ -11,6 +11,7 @@ from typing import Any, Protocol
 
 from .codex_auth import CodexAuthTemporaryError, CodexReauthRequiredError, CodexTokenSet
 from .codex_models import ModelDiscoveryCache
+from .codex_usage import UsageTracker
 
 ACCESS_TOKEN_REFRESH_SKEW_SECONDS = 120
 
@@ -25,6 +26,7 @@ class RuntimeTokenCoordinator:
     def __init__(self) -> None:
         self._refresh_lock = asyncio.Lock()
         self.model_cache = ModelDiscoveryCache()
+        self.usage_tracker = UsageTracker()
 
     async def resolve(
         self,

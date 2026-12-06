@@ -54,6 +54,16 @@ stopped at 2026.10.4 and still serves the older lanes. `pyproject.toml` disables
 respx's pytest plugin, because it would import `httpx` before Home Assistant can
 alias it.
 
+`tests_ha/test_usage_sensors.py` drives the usage sensors through real Assist
+and AI Task requests, the real polling timer, restore state, reload, and
+reauthentication, with synthetic headers, stream events, and usage payloads. It
+checks that the sensors sit on one diagnostic service device, that a 429
+response updates the quota, that identity fields never reach entity state, that
+counters continue after a restart without double counting on reload, and that
+reauthentication clears the quota but keeps the token totals.
+`tests/test_codex_usage.py` covers the parsers, merge rules, poll backoff, and
+client callbacks.
+
 ### Test ownership
 
 Before adding a test, identify its observable contract, a credible regression,

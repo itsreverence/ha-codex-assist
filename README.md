@@ -101,6 +101,8 @@ If something fails, start with [Troubleshooting](https://github.com/itsreverence
 
 **Models.** The chat model comes from your account's own model list. See [Choosing a Model](https://github.com/itsreverence/ha-codex-assist/wiki/Choosing-a-Model) and [Features and Options](https://github.com/itsreverence/ha-codex-assist/wiki/Features-and-Options).
 
+**Usage sensors.** The integration adds a device for the sign-in, separate from the agent devices, with diagnostic sensors for the signed-in account: 5-hour and weekly usage with their reset times, bonus resets, and extra credits (disabled by default). Other sensors count this Home Assistant instance's input, cached input, output, and reasoning tokens, its prompt cache hit rate, and its model requests, and continue after a restart. Quota updates with each request and from a poll about every 15 minutes. It comes from an undocumented Codex service interface and may change.
+
 **Upgrading.** Upgrading from 0.5.0 or earlier keeps your settings, entity IDs, and Assist pipelines. The old integration options become the first conversation agent and the AI Task entity's settings. Older releases cannot load the upgraded entry, so take a backup first.
 
 If a response ends before it completes, Codex Assist reports a failure. Part of the reply may already have been shown or spoken, so check a device's state before you repeat a request.
@@ -112,6 +114,7 @@ If a response ends before it completes, Codex Assist reports a failure. Part of 
 - Each Assist request sends your message and the instructions Home Assistant builds for the model to the Codex service. Those instructions include an overview of your exposed entities. In Home Assistant 2026.10 the overview has names, areas, and aliases, and current states are sent only when the model asks for them. Other versions can differ. Expose only what you are comfortable sharing.
 - Keep locks, alarms, garage doors, water shutoff valves, covers, and other sensitive devices unexposed unless you want Assist to control them.
 - Hosted web search also sends the model's search queries to the Codex backend. AI Task prompts and supported attachments are sent when you run those tasks.
+- The usage sensors ask the Codex service for your account's usage about every 15 minutes. The request carries no Home Assistant data, and Codex Assist reads only the quota from the reply, not your email or account IDs.
 - Diagnostics redact access tokens, refresh tokens, and prompts. Review them before you share them.
 
 The [security policy](SECURITY.md) has the full data and control boundaries.

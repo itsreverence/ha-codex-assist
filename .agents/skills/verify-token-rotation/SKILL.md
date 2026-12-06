@@ -1,6 +1,6 @@
 ---
 name: verify-token-rotation
-description: Exhaustively check Codex Assist's refresh-token rotation (RuntimeTokenCoordinator, its callers in conversation, AI Task and model discovery, and the reauth/reload path) under every interleaving of its await points. Use when a change touches codex_runtime.py, how callers resolve or refresh tokens, config-entry reload or reauth, or entry.runtime_data.
+description: Exhaustively check Codex Assist's refresh-token rotation (RuntimeTokenCoordinator, its callers in conversation, AI Task, model discovery and usage polling, and the reauth/reload path) under every interleaving of its await points. Use when a change touches codex_runtime.py, how callers resolve or refresh tokens, config-entry reload or reauth, or entry.runtime_data.
 ---
 
 # Verify refresh-token rotation
@@ -26,7 +26,7 @@ These properties replace the four hand-ordered concurrency tests that used to li
 uv run pytest tests/test_codex_runtime_interleavings.py -q -s
 ```
 
-The run takes about 6 s. A healthy run reports `9 passed`, and `-s` prints the schedule count for each scenario. A failure prints the counterexample.
+The run takes about 6 s. A healthy run reports `10 passed`, and `-s` prints the schedule count for each scenario. A failure prints the counterexample.
 
 The tool is a stateless model checker written in the test file. It drives the **real** `RuntimeTokenCoordinator` coroutines by hand with `send` and replays each scenario from scratch, depth-first, once for every ordering. Every point where an actor suspends is a choice:
 
@@ -46,9 +46,10 @@ Yes, if it changes any of these:
 | `conversation.py`: `resolve(...)` in `async_process`, `_refresh_runtime_tokens` | `request_actor`: coordinator looked up at each call, one retry after a 401 |
 | `ai_task.py`: both `resolve(...)` calls and the 401 retry | `request_actor` (same shape) |
 | `model_discovery.py` `async_entry_model_catalog` | `discovery_actor`: coordinator captured **once** at the start |
+| `usage_refresh.py` `async_refresh_entry_usage` | `discovery_actor` (same shape: coordinator captured once, one refresh and retry after a 401, never starts reauth) |
 | `config_flow.py` reauth/reconfigure `async_update_and_abort`, which writes the new sign-in without a reload | `_reauth_writes_new_sign_in` |
 | `__init__.py` update listener, which reloads only when a subentry changes | `_unload` in the `reload` event |
-| `__init__.py` `async_setup_entry` does not look up the coordinator; callers create it on first use | No setup step. If setup starts creating or replacing the coordinator, add a step after `_unload`. |
+| `__init__.py` `async_setup_entry` does not look up the coordinator. `sensor.py` setup reads its usage tracker through `runtime_token_coordinator`, which creates one only when the entry object has none and never replaces it | No setup step. If setup starts replacing the coordinator, add a step after `_unload`. |
 | HA `ConfigEntry.async_unload` deleting `runtime_data` (HA 2026.10 `config_entries.py:1138`) | `_unload`. The coordinator no longer lives there, so this must not reset it. |
 | `hass.config_entries.async_update_entry` (synchronous, replaces `entry.data`) | `World.update_entry` |
 | `codex_auth.CodexAuthClient.refresh` error mapping | `ActorAuthClient.refresh`: reuse raises `CodexReauthRequiredError`, `temporary` raises `CodexAuthTemporaryError` |
@@ -58,7 +59,7 @@ Yes, if it changes any of these:
 To see whether the covered callers changed since then, run this from the repository root. It refuses to run in a shallow clone, where the anchor would be wrong.
 
 ```bash
-test "$(git rev-parse --is-shallow-repository)" = false && git diff "$(git log -1 --format=%H -- .agents/skills/verify-token-rotation/SKILL.md)" -- custom_components/codex_assist/conversation.py custom_components/codex_assist/ai_task.py custom_components/codex_assist/model_discovery.py custom_components/codex_assist/config_flow.py custom_components/codex_assist/__init__.py custom_components/codex_assist/codex_auth.py
+test "$(git rev-parse --is-shallow-repository)" = false && git diff "$(git log -1 --format=%H -- .agents/skills/verify-token-rotation/SKILL.md)" -- custom_components/codex_assist/conversation.py custom_components/codex_assist/ai_task.py custom_components/codex_assist/model_discovery.py custom_components/codex_assist/usage_refresh.py custom_components/codex_assist/sensor.py custom_components/codex_assist/config_flow.py custom_components/codex_assist/__init__.py custom_components/codex_assist/codex_auth.py
 ```
 
 For a change in `codex_runtime.py`, just rerun. The real code is under test, and new awaits are scheduled automatically. For a change in a caller, reload/reauth, or the auth client, first update the matching actor or event so that it still does what the code does. That includes the order of lookups and awaits and whether the coordinator is captured or looked up again. Then rerun. Any commit to this file moves the sync point, so commit an edit here only after you have confirmed that every row of the table describes the code in that commit.
