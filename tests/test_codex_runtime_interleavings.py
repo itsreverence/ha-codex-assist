@@ -4,7 +4,7 @@ Drives the real ``RuntimeTokenCoordinator`` coroutines by hand, so every point
 where one suspends is a scheduling choice, and runs every ordering of those
 choices for small bounded scenarios. It checks that a rotating refresh token is
 never spent twice and that the stored token is still usable afterwards.
-Maintained through ``.agents/skills/verify-token-rotation/SKILL.md``.
+Guardrail tests in ``tests/test_guardrails.py`` reject unmodeled refresh callers.
 """
 
 from __future__ import annotations

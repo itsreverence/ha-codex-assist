@@ -14,7 +14,6 @@ from .codex_client import codex_headers
 CODEX_MODELS_URL = "https://chatgpt.com/backend-api/codex/models?client_version=1.0.0"
 # Only used when this session has no successful account discovery result.
 # Reviewed 2026-12-06 against https://learn.chatgpt.com/docs/models.
-# See docs/RELEASING.md before updating these unverified suggestions.
 DEFAULT_CODEX_MODELS = ["gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-terra", "gpt-6-luna"]
 # Used only when a saved agent has no model.
 DEFAULT_CHAT_MODEL = DEFAULT_CODEX_MODELS[0]
@@ -127,7 +126,12 @@ async def fetch_codex_model_ids(
         if isinstance(visibility, str) and visibility.strip().lower() in {"hide", "hidden"}:
             continue
         priority = item.get("priority")
-        rank = priority if isinstance(priority, int | float) and math.isfinite(priority) else 10_000
+        rank = (
+            priority
+            if (isinstance(priority, int) and not isinstance(priority, bool))
+            or (isinstance(priority, float) and math.isfinite(priority))
+            else 10_000
+        )
         ranked.append((rank, slug.strip()))
     if payload["models"] and not valid_entries:
         raise ModelDiscoveryError("invalid_response")

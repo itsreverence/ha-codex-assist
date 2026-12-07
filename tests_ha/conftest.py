@@ -1,7 +1,7 @@
 """Fixtures for smoke tests that run against a real Home Assistant instance.
 
 This suite is separate from ``tests/`` (which uses lightweight fakes) and
-requires ``requirements_test_ha.txt`` to be installed. See docs/TESTING.md.
+requires ``requirements_test_ha.txt`` to be installed.
 """
 
 from __future__ import annotations
