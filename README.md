@@ -134,7 +134,3 @@ The [GitHub Wiki](https://github.com/itsreverence/ha-codex-assist/wiki) is the u
 
 - [User support](SUPPORT.md)
 - [Security policy](SECURITY.md)
-- [Contributing](CONTRIBUTING.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Testing](docs/TESTING.md)
-- [Release process](docs/RELEASING.md)

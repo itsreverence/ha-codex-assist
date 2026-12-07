@@ -210,3 +210,24 @@ async def test_reauthentication_discards_cache_and_inflight_results():
         return ["new-account-model"]
 
     assert (await cache.async_get(new_account)).models == ("new-account-model",)
+
+
+async def test_fetch_codex_model_ids_handles_oversized_int_and_bool_priorities():
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "models": [
+                    {"slug": "huge-priority", "priority": 10**400, "visibility": "list"},
+                    {"slug": "bool-priority", "priority": True, "visibility": "list"},
+                    {"slug": "normal-priority", "priority": 5, "visibility": "list"},
+                ]
+            }
+
+    class FakeClient:
+        async def get(self, url, **kwargs):
+            return FakeResponse()
+
+    models = await fetch_codex_model_ids(http_client=FakeClient(), access_token="tok")
+    assert models == ["normal-priority", "bool-priority", "huge-priority"]

@@ -1,7 +1,7 @@
 """Executable architectural, security, token-rotation, and release-hygiene guardrails.
 
-These checks mechanically enforce repo invariants that previously lived only as prose
-in AGENTS.md, docs/RELEASING.md, and .agents/skills/verify-token-rotation/SKILL.md.
+These checks mechanically enforce repo invariants that previously lived as prose docs
+and skills.
 """
 
 from __future__ import annotations
@@ -243,3 +243,63 @@ def test_tracked_files_contain_no_secrets_or_private_lan_urls():
         for pattern in SECRET_PATTERNS:
             match = pattern.search(text)
             assert match is None, f"Potential secret or private URL in {rel}"
+
+
+async def test_coordinator_state_is_cleared_on_new_sign_in(monkeypatch):
+    """Any per-entry state added to RuntimeTokenCoordinator must be cleared on reauth."""
+    from custom_components.codex_assist.codex_runtime import (
+        RuntimeTokenCoordinator,
+        runtime_token_coordinator,
+    )
+    from custom_components.codex_assist.codex_usage import CodexQuotaSnapshot
+
+    install_homeassistant_fakes(monkeypatch)
+    config_flow = importlib.reload(
+        importlib.import_module("custom_components.codex_assist.config_flow")
+    )
+
+    coordinator_attrs = set(vars(RuntimeTokenCoordinator()))
+    assert coordinator_attrs == {"_refresh_lock", "model_cache", "usage_tracker"}, (
+        f"New per-entry state on RuntimeTokenCoordinator ({coordinator_attrs}) must be "
+        "cleared in config_flow._forget_previous_sign_in and covered by this test."
+    )
+
+    class FakeEntry:
+        pass
+
+    entry = FakeEntry()
+    coordinator = runtime_token_coordinator(entry)
+
+    async def fake_models():
+        return ["account-a-model"]
+
+    async def fake_quota():
+        return CodexQuotaSnapshot(plan_type="plus")
+
+    await coordinator.model_cache.async_get(fake_models)
+    await coordinator.usage_tracker.async_refresh_quota(fake_quota)
+    assert coordinator.model_cache._models == ("account-a-model",)
+    assert coordinator.usage_tracker.quota.plan_type == "plus"
+
+    config_flow._forget_previous_sign_in(entry)
+    assert coordinator.model_cache._models is None
+    assert coordinator.usage_tracker.quota.plan_type is None
+
+
+def test_markdown_links_point_to_existing_files():
+    """Relative markdown links in tracked docs must resolve to existing repo files."""
+    link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+    tracked = subprocess.check_output(
+        ["git", "ls-files", "*.md"], cwd=ROOT, text=True
+    ).splitlines()
+    for rel in tracked:
+        md_path = ROOT / rel
+        text = md_path.read_text(encoding="utf-8")
+        for target in link_re.findall(text):
+            if target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            clean = target.split("#", 1)[0].strip()
+            if not clean:
+                continue
+            resolved = (md_path.parent / clean).resolve()
+            assert resolved.exists(), f"Broken relative markdown link {target!r} in {rel}"
