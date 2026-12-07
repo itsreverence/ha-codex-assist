@@ -330,11 +330,25 @@ async def test_in_flight_stream_does_not_repopulate_quota_after_reauth(
     release = asyncio.Event()
 
     class _DelayedStream(httpx.AsyncByteStream):
-        async def __aiter__(self):
-            started.set()
-            await asyncio.wait_for(release.wait(), timeout=5)
-            for event in (RATE_LIMITS, ANSWER, COMPLETED):
-                yield f"data: {json.dumps(event)}\n\n".encode()
+        def __init__(self) -> None:
+            self._chunks = iter(
+                f"data: {json.dumps(event)}\n\n".encode()
+                for event in (RATE_LIMITS, ANSWER, COMPLETED)
+            )
+            self._released = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self) -> bytes:
+            if not self._released:
+                started.set()
+                await asyncio.wait_for(release.wait(), timeout=5)
+                self._released = True
+            try:
+                return next(self._chunks)
+            except StopIteration:
+                raise StopAsyncIteration from None
 
     def respond(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/backend-api/codex/responses"
@@ -357,6 +371,7 @@ async def test_in_flight_stream_does_not_repopulate_quota_after_reauth(
 
         release.set()
         await in_flight
+        await hass.async_block_till_done()
 
     assert _state(hass, "primary_usage") == "unknown"
     assert _state(hass, "primary_reset") == "unknown"
