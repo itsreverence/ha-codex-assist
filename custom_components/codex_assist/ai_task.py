@@ -32,6 +32,7 @@ from .codex_image import DEFAULT_IMAGE_MODEL, DEFAULT_IMAGE_SIZE, image_size_dim
 from .codex_models import DEFAULT_CHAT_MODEL
 from .codex_runtime import runtime_token_coordinator
 from .config_flow import (
+    CONF_EXPERIMENTAL_EVALUATION,
     CONF_IMAGE_MODEL,
     CONF_IMAGE_SIZE,
     CONF_MODEL,
@@ -51,12 +52,13 @@ from .conversation import (
     _run_tool_rounds,
     _stream_codex_turn_into_chat_log,
 )
+from .decision_adapter import decision_format, decision_prompt, parse_decisions
 from .entity import CodexAssistSubentryEntity
 from .error_formatting import request_failure_text
 from .schema_compat import to_openapi
 
 if TYPE_CHECKING:
-    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.config_entries import ConfigEntry, ConfigSubentry
     from homeassistant.core import HomeAssistant
 
 LOGGER = logging.getLogger(__name__)
@@ -97,18 +99,78 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
         | ai_task.AITaskEntityFeature.SUPPORT_ATTACHMENTS
     )
 
+    def __init__(self, entry: ConfigEntry, subentry: ConfigSubentry) -> None:
+        super().__init__(entry, subentry)
+        evaluate = getattr(ai_task.AITaskEntityFeature, "EVALUATE", None)
+        if evaluate is not None and subentry.data.get(CONF_EXPERIMENTAL_EVALUATION, False):
+            self._attr_supported_features |= evaluate
+
+    async def _async_evaluate(
+        self, task: ai_task.EvaluationTask
+    ) -> ai_task.EvaluationTaskResult:
+        """Evaluate using experimental model-estimated distributions."""
+        if not self.subentry.data.get(CONF_EXPERIMENTAL_EVALUATION, False):
+            raise HomeAssistantError("Experimental Codex evaluation is disabled")
+        from homeassistant.helpers.chat_session import async_get_chat_session
+
+        gen_task = ai_task.GenDataTask(
+            name=task.name,
+            instructions=decision_prompt(task.state, task.questions),
+            attachments=task.attachments,
+        )
+        with async_get_chat_session(self.hass, context=self._context) as session:
+            async with self._async_get_ai_task_chat_log(
+                session, gen_task, self._context
+            ) as chat_log:
+                text = await self._async_generate_text(
+                    chat_log, text_format=decision_format(task.questions), web_search=False
+                )
+        try:
+            answers = parse_decisions(text, task.questions)
+        except (ValueError, TypeError, OverflowError) as err:
+            raise HomeAssistantError("Invalid experimental Codex evaluation response") from err
+
+        native = {}
+        for key, answer in answers.items():
+            kind = answer.pop("type")
+            if kind == "noul":
+                native[key] = ai_task.NoulAnswer(**answer)
+            elif kind == "choice":
+                native[key] = ai_task.ChoiceAnswer(**answer)
+            else:
+                native[key] = ai_task.ScoreAnswer(**answer)
+        return ai_task.EvaluationTaskResult(answers=native)
+
     async def _async_generate_data(
         self,
         task: ai_task.GenDataTask,
         chat_log: conversation.ChatLog,
     ) -> ai_task.GenDataTaskResult:
         """Generate data from instructions and optional HA-native attachments."""
+        text = await self._async_generate_text(
+            chat_log,
+            task=task,
+            web_search=bool(self.subentry.data.get(CONF_WEB_SEARCH, DEFAULT_WEB_SEARCH)),
+        )
+        return ai_task.GenDataTaskResult(
+            conversation_id=chat_log.conversation_id,
+            data=_structured_data_from_text(text, task.structure),
+        )
+
+    async def _async_generate_text(
+        self,
+        chat_log: conversation.ChatLog,
+        *,
+        task: ai_task.GenDataTask | None = None,
+        text_format: dict[str, Any] | None = None,
+        web_search: bool,
+    ) -> str:
+        """Reuse the normal auth, usage tracking, and structured response path."""
         settings = self.subentry.data
         model = settings.get(CONF_MODEL, DEFAULT_CHAT_MODEL)
         reasoning_effort = settings.get("reasoning_effort", DEFAULT_REASONING_EFFORT)
         reasoning_summary = settings.get("reasoning_summary", DEFAULT_REASONING_SUMMARY)
         text_verbosity = settings.get("text_verbosity", DEFAULT_TEXT_VERBOSITY)
-        web_search = bool(settings.get(CONF_WEB_SEARCH, DEFAULT_WEB_SEARCH))
 
         http_client = get_async_client(self.hass)
         auth_client = CodexAuthClient(http_client=http_client)
@@ -147,7 +209,8 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
             ),
         )
         try:
-            text_format = _structured_output_format(task, chat_log)
+            if task is not None:
+                text_format = _structured_output_format(task, chat_log)
             await _run_codex_ai_task_chat_log(
                 hass=self.hass,
                 entry=self.entry,
@@ -188,11 +251,7 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
         if not isinstance(chat_log.content[-1], conversation.AssistantContent):
             raise HomeAssistantError("Codex Assist AI Task did not produce a response")
 
-        text = chat_log.content[-1].content or ""
-        return ai_task.GenDataTaskResult(
-            conversation_id=chat_log.conversation_id,
-            data=_structured_data_from_text(text, task.structure),
-        )
+        return chat_log.content[-1].content or ""
 
     async def _async_generate_image(
         self,

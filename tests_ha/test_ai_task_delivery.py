@@ -342,3 +342,112 @@ async def test_real_chat_log_discards_unreadable_old_attachment(hass, tmp_path):
     ]
     assert log.content[0] is old
     assert len(log.content) == 25
+
+
+@pytest.mark.skipif(not hasattr(ai_task.AITaskEntityFeature, "EVALUATE"), reason="HA < 2026.11")
+async def test_experimental_decisions_native_action(
+    hass: HomeAssistant, task_entry: MockConfigEntry, backend
+) -> None:
+    """Opt-in permits the native evaluation action using a strict, tool-free response."""
+    await update_settings(
+        hass, task_entry, "ai_task_data", experimental_evaluation=True, web_search=True
+    )
+    requests, events = backend
+    _reply(events, '{"red":0.75,"color":[0.75,0.25],"score":[0.25,0.25,0.5]}')
+    events.append({"type": "response.completed", "response": {"status": "completed"}})
+    questions = {
+        "red": {"type": "noul", "instructions": "Red?"},
+        "color": {
+            "type": "choice",
+            "instructions": "Which color?",
+            "criteria": {"red": "Red", "blue": "Blue"},
+        },
+        "score": {
+            "type": "score",
+            "instructions": "Score?",
+            "criteria": ["zero", "one", "two"],
+        },
+    }
+    result = await hass.services.async_call(
+        "ai_task",
+        "evaluate",
+        {"task_name": "Synthetic", "entity_id": ENTITY_ID, "questions": questions, "state": "Test"},
+        blocking=True,
+        return_response=True,
+    )
+    assert result["answers"]["red"]["noul"] == 0.75
+    assert result["answers"]["color"]["choice"] == "red"
+    assert result["answers"]["color"]["probabilities"] == {"red": 0.75, "blue": 0.25}
+    assert result["answers"]["score"]["score"] == 1.25
+    assert len(requests) == 1
+    assert requests[0]["text"]["format"]["strict"] is True
+    assert not requests[0].get("tools")
+
+
+@pytest.mark.skipif(not hasattr(ai_task.AITaskEntityFeature, "EVALUATE"), reason="HA < 2026.11")
+async def test_experimental_decisions_reject_invalid_distribution(
+    hass: HomeAssistant, task_entry: MockConfigEntry, backend
+) -> None:
+    await update_settings(hass, task_entry, "ai_task_data", experimental_evaluation=True)
+    requests, events = backend
+    _reply(events, '{"color":[0.8,0.8]}')
+    events.append({"type": "response.completed", "response": {"status": "completed"}})
+    with pytest.raises(HomeAssistantError, match="Invalid experimental"):
+        await ai_task.async_evaluate(
+            hass,
+            task_name="Synthetic",
+            entity_id=ENTITY_ID,
+            state="Test",
+            questions={
+                "color": {
+                    "type": "choice",
+                    "instructions": "Which?",
+                    "criteria": {"red": "Red", "blue": "Blue"},
+                },
+            },
+        )
+    assert len(requests) == 1
+
+
+@pytest.mark.skipif(not hasattr(ai_task.AITaskEntityFeature, "EVALUATE"), reason="HA < 2026.11")
+async def test_experimental_decisions_disabled_by_default(
+    hass: HomeAssistant, task_entry: MockConfigEntry, backend
+) -> None:
+    requests, _events = backend
+    with pytest.raises(HomeAssistantError):
+        await ai_task.async_evaluate(
+            hass,
+            task_name="Synthetic",
+            entity_id=ENTITY_ID,
+            state="Test",
+            questions={"red": {"type": "noul", "instructions": "Red?"}},
+        )
+    assert requests == []
+
+
+@pytest.mark.skipif(not hasattr(ai_task.AITaskEntityFeature, "EVALUATE"), reason="HA < 2026.11")
+async def test_experimental_decisions_carries_native_attachment(
+    hass: HomeAssistant, task_entry: MockConfigEntry, tmp_path: Path, backend
+) -> None:
+    await update_settings(hass, task_entry, "ai_task_data", experimental_evaluation=True)
+    await hass.async_add_executor_job((tmp_path / "synthetic.png").write_bytes, PNG_BYTES)
+    requests, events = backend
+    _reply(events, '{"image":0.9}')
+    events.append({"type": "response.completed", "response": {"status": "completed"}})
+    result = await ai_task.async_evaluate(
+        hass,
+        task_name="Synthetic image",
+        entity_id=ENTITY_ID,
+        questions={"image": {"type": "noul", "instructions": "Image present?"}},
+        attachments=[
+            {
+                "media_content_id": "media-source://media_source/local/synthetic.png",
+                "media_content_type": "image/png",
+            }
+        ],
+    )
+    assert result.answers["image"].noul == 0.9
+    content = requests[0]["input"][0]["content"]
+    assert content[1]["type"] == "input_image"
+    assert base64.b64decode(content[1]["image_url"].split(",", 1)[1]) == PNG_BYTES
+    assert not requests[0].get("tools")
