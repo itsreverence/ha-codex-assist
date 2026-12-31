@@ -93,6 +93,14 @@ If something fails, start with [Troubleshooting](https://github.com/itsreverence
 
 **Hosted web search.** Off by default. When on, the model can search for current information. The model is asked to keep raw URLs out of spoken replies, which is not guaranteed.
 
+**Experimental AI decisions (Home Assistant 2026.11+).** In the AI Task entity's advanced
+settings, opt in to **Enable experimental AI decisions**. The entity can then be selected under
+**Settings → System → AI → Decisions** and used with `ai_task.evaluate`. The adapter uses
+structured Responses output to estimate yes probabilities, choice distributions, and score
+distributions, not OpenAI's separate Decisions API. Estimates are not calibrated and must not
+be relied on for safety-critical or security-critical actions. Invalid distributions fail rather
+than silently producing a decision. No web search or device tools are used by evaluation.
+
 **Agents and settings.** Each conversation agent and the AI Task entity keep their own settings. To change them, open **Settings → Devices & services → Codex Assist** and select the gear icon next to the agent. To add another agent, select **Add conversation agent** on the same page and give it a name, a model, and its own system prompt. It appears as its own conversation entity, such as `conversation.kitchen_agent`, that you can choose in any Assist pipeline. All agents share the one sign-in. The AI Task entity uses its own fixed instructions instead of a conversation prompt.
 
 <p align="center">

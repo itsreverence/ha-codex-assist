@@ -390,3 +390,12 @@ async def test_reauthentication_clears_previous_accounts_discovery_cache(config_
 
     assert (await cache.async_get(new_models)).models == ("new-account-model",)
     assert called
+
+
+def test_experimental_evaluation_is_only_persisted_when_enabled(config_flow_module):
+    settings = config_flow_module.subentry_settings
+    assert settings("ai_task_data", {"experimental_evaluation": False}) == {}
+    assert settings("ai_task_data", {"experimental_evaluation": True}) == {
+        "experimental_evaluation": True
+    }
+    assert settings("conversation", {"experimental_evaluation": True}) == {}

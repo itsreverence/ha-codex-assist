@@ -128,10 +128,12 @@
             "advanced_settings": {
               "name": "Advanced settings",
               "data": {
-                "reasoning_effort": "Reasoning effort"
+                "reasoning_effort": "Reasoning effort",
+                "experimental_evaluation": "Enable experimental AI decisions"
               },
               "data_description": {
-                "reasoning_effort": "How much reasoning supported models should use before answering."
+                "reasoning_effort": "How much reasoning supported models should use before answering.",
+                "experimental_evaluation": "Uses model-estimated probabilities via structured text (not the native Decisions API). Off by default. Do not use for security-critical or safety-critical actions."
               }
             },
             "image_settings": {

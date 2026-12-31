@@ -8,6 +8,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.components import ai_task
 from homeassistant.const import CONF_LLM_HASS_API
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
@@ -47,6 +48,7 @@ CONF_REASONING_EFFORT = "reasoning_effort"
 CONF_REASONING_SUMMARY = "reasoning_summary"
 CONF_TEXT_VERBOSITY = "text_verbosity"
 CONF_WEB_SEARCH = "web_search"
+CONF_EXPERIMENTAL_EVALUATION = "experimental_evaluation"
 SECTION_CHAT_SETTINGS = "chat_settings"
 SECTION_ADVANCED_SETTINGS = "advanced_settings"
 SECTION_IMAGE_SETTINGS = "image_settings"
@@ -83,6 +85,7 @@ SUBENTRY_SETTING_KEYS = {
             CONF_REASONING_SUMMARY,
             CONF_TEXT_VERBOSITY,
             CONF_WEB_SEARCH,
+            CONF_EXPERIMENTAL_EVALUATION,
             CONF_IMAGE_MODEL,
             CONF_IMAGE_SIZE,
         }
@@ -101,7 +104,11 @@ RECOMMENDED_SETTINGS = {
 
 def subentry_settings(subentry_type: str, settings: Mapping[str, Any]) -> dict[str, Any]:
     keys = SUBENTRY_SETTING_KEYS[subentry_type]
-    return {key: value for key, value in settings.items() if key in keys}
+    return {
+        key: value
+        for key, value in settings.items()
+        if key in keys and (key != CONF_EXPERIMENTAL_EVALUATION or value is True)
+    }
 
 
 class CodexAssistConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -419,6 +426,15 @@ def _settings_schema(
                     CONF_REASONING_EFFORT,
                     defaults.get(CONF_REASONING_EFFORT, DEFAULT_REASONING_EFFORT),
                     _low_medium_high_selector(),
+                ),
+                **(
+                    field(
+                        CONF_EXPERIMENTAL_EVALUATION,
+                        defaults.get(CONF_EXPERIMENTAL_EVALUATION, False),
+                        bool,
+                    )
+                    if hasattr(ai_task.AITaskEntityFeature, "EVALUATE")
+                    else {}
                 ),
                 **llm_api_fields,
             },
