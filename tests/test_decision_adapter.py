@@ -86,3 +86,15 @@ def test_ties_and_minor_rounding():
     assert result["color"]["choice"] == "red"
     assert sum(result["score"]["probabilities"]) == pytest.approx(1.0)
     assert result["score"]["score"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("distribution", [[0.333, 0.333, 0.333], [0.334, 0.334, 0.333]])
+def test_rounding_at_sum_tolerance_is_normalized(distribution):
+    result = parse_decisions(json.dumps({"score": distribution}), {"score": QUESTIONS["score"]})
+    assert sum(result["score"]["probabilities"]) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("distribution", [[0.333, 0.333, 0.3329], [0.334, 0.334, 0.3331]])
+def test_rounding_outside_sum_tolerance_is_rejected(distribution):
+    with pytest.raises(ValueError, match="sum"):
+        parse_decisions(json.dumps({"score": distribution}), {"score": QUESTIONS["score"]})
