@@ -86,7 +86,7 @@ def parse_decisions(text: str, questions: dict[str, Any]) -> dict[str, dict[str,
             raise ValueError("Invalid probability distribution length")
         probabilities = [_probability(item) for item in value]
         total = math.fsum(probabilities)
-        if not math.isclose(total, 1, rel_tol=0, abs_tol=SUM_TOLERANCE):
+        if abs(total - 1) > SUM_TOLERANCE + math.ulp(1.0):
             raise ValueError("Evaluation probability distribution does not sum to 1")
         probabilities = [item / total for item in probabilities]
         if kind == "choice":
