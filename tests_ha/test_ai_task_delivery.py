@@ -451,3 +451,32 @@ async def test_experimental_decisions_carries_native_attachment(
     assert content[1]["type"] == "input_image"
     assert base64.b64decode(content[1]["image_url"].split(",", 1)[1]) == PNG_BYTES
     assert not requests[0].get("tools")
+
+
+@pytest.mark.skipif(not hasattr(ai_task.AITaskEntityFeature, "EVALUATE"), reason="HA < 2026.11")
+async def test_decisions_preference_respects_opt_out(
+    hass: HomeAssistant, task_entry: MockConfigEntry, backend
+) -> None:
+    """A saved Decisions preference must stop working when the user opts out."""
+    await update_settings(hass, task_entry, "ai_task_data", experimental_evaluation=True)
+    hass.data[ai_task.DATA_PREFERENCES].async_set_preferences(evaluate_entity_id=ENTITY_ID)
+    requests, events = backend
+    _reply(events, '{"red":0.75}')
+    events.append({"type": "response.completed", "response": {"status": "completed"}})
+    task = {
+        "task_name": "Synthetic",
+        "questions": {"red": {"type": "noul", "instructions": "Red?"}},
+        "state": "Red",
+    }
+
+    result = await hass.services.async_call(
+        "ai_task", "evaluate", task, blocking=True, return_response=True
+    )
+    assert result["answers"]["red"]["noul"] == 0.75
+
+    await update_settings(hass, task_entry, "ai_task_data", experimental_evaluation=False)
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "ai_task", "evaluate", task, blocking=True, return_response=True
+        )
+    assert len(requests) == 1
