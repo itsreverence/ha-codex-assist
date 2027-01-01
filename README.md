@@ -20,7 +20,7 @@ Codex Assist signs in with Codex-style ChatGPT device-code auth. By default it k
 
 ## Quick start
 
-You need Home Assistant `2026.6.0` or newer and a ChatGPT account or plan with Codex access.
+You need Home Assistant `2026.7.0` or newer and a ChatGPT account or plan with Codex access.
 
 <!-- ha-marketplace:exclude-start -->
 Home Assistant `2026.11` and newer install it from the built-in [Marketplace](https://www.home-assistant.io/integrations/marketplace/). Older versions need [HACS](https://www.hacs.xyz/docs/use/download/download/).

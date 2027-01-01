@@ -19,7 +19,7 @@ body:
     attributes:
       label: Home Assistant and Codex Assist versions
       description: Optional. Helps check whether the request still applies to your version.
-      placeholder: "Home Assistant 2026.6.0, Codex Assist as shown in HACS"
+      placeholder: "Home Assistant 2026.7.0, Codex Assist as shown in HACS"
   - type: textarea
     id: proposal
     attributes:
