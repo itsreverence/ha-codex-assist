@@ -11,9 +11,11 @@ import httpx
 import pytest
 import voluptuous as vol
 from codex_entries import update_settings
-from homeassistant.components import conversation
+from homeassistant.components import ai_task, conversation
 from homeassistant.core import Context
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
+from test_ai_task_delivery import ENTITY_ID
 from test_ai_task_delivery import task_entry as task_entry
 
 GENERIC = "Sorry, I couldn't complete that."
@@ -74,6 +76,9 @@ async def error_backend(monkeypatch):
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         monkeypatch.setattr(
             "custom_components.codex_assist.conversation.get_async_client", lambda hass: client,
+        )
+        monkeypatch.setattr(
+            "custom_components.codex_assist.ai_task.get_async_client", lambda hass: client,
         )
         yield planned, requests
     assert not planned
@@ -308,3 +313,48 @@ async def test_conversation_sends_error_guidance_with_custom_prompt(
         assert detail in instructions
     assert ("do not include raw URLs" in instructions) == web_search
     assert [path for path, _ in requests] == [MODEL_PATH]
+
+
+def rejected_model():
+    return httpx.Response(400, json={
+        "detail": "The 'gpt-5.4' model is not supported when using Codex with a ChatGPT account.",
+    })
+
+
+@pytest.mark.parametrize("kind", ["http", "stream"])
+async def test_rejected_model_guides_voice_without_retry(
+    hass, task_entry, error_backend, caplog, kind,
+):
+    planned, requests = error_backend
+    planned.append((MODEL_PATH, rejected_model() if kind == "http" else failure("model_not_found")))
+    result = await converse(hass)
+    assert [path for path, _ in requests] == [MODEL_PATH]
+    assert not hass.config_entries.flow.async_progress()
+    await assert_safe_delivery(
+        hass, result, error_backend, caplog,
+        "This model is unavailable. Choose another chat model in Codex Assist settings.",
+    )
+
+
+@pytest.mark.parametrize("service", ["generate_data", "generate_image", "evaluate"])
+async def test_rejected_model_identifies_ai_task_setting(hass, task_entry, error_backend, service):
+    data = {"task_name": "Test", "entity_id": ENTITY_ID}
+    if service == "evaluate":
+        if not hasattr(ai_task.AITaskEntityFeature, "EVALUATE"):
+            pytest.skip("HA does not support evaluation")
+        await update_settings(hass, task_entry, "ai_task_data", experimental_evaluation=True)
+        data.update(state="Red", questions={"red": {"type": "noul", "instructions": "Red?"}})
+    else:
+        data["instructions"] = "Test"
+    planned, requests = error_backend
+    planned.append((MODEL_PATH, rejected_model()))
+    with pytest.raises(HomeAssistantError) as caught:
+        await hass.services.async_call(
+            "ai_task", service, data, blocking=True, return_response=True,
+        )
+    assert [path for path, _ in requests] == [MODEL_PATH]
+    assert not hass.config_entries.flow.async_progress()
+    assert str(caught.value) == (
+        "The selected model is unavailable. Open Codex Assist settings for the AI Task "
+        "entity and choose a different Chat model under Everyday settings."
+    )
