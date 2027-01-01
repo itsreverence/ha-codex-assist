@@ -106,6 +106,7 @@ jobs:
         run: .venv-ha/bin/python scripts/check_mutations.py --suite ha
 
   ha-minimum:
+    # The main branch ruleset requires this exact check name.
     name: Home Assistant 2026.6 contract tests
     runs-on: ubuntu-latest
     steps:
@@ -117,11 +118,20 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Install minimum Home Assistant test environment
+      - name: Install Home Assistant 2026.7.0 test environment
         run: pip install -r requirements_test_ha_min.txt
 
-      - name: Run contract tests against minimum Home Assistant
-        run: python -m pytest tests_ha -q
+      - name: Run contract tests against Home Assistant 2026.7.0
+        run: |
+          python - <<'PY'
+          import json
+          from importlib.metadata import version
+          from pathlib import Path
+
+          minimum = json.loads(Path("hacs.json").read_text())["homeassistant"]
+          assert version("homeassistant") == minimum
+          PY
+          python -m pytest tests_ha -q
 
       - name: Install Probatio alongside the legacy converter
         run: pip install probatio==0.11.2
