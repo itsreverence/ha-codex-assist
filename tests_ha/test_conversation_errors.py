@@ -358,3 +358,26 @@ async def test_rejected_model_identifies_ai_task_setting(hass, task_entry, error
         "The selected model is unavailable. Open Codex Assist settings for the AI Task "
         "entity and choose a different Chat model under Everyday settings."
     )
+
+
+@pytest.mark.parametrize("kind", ["named", "code", "stream"])
+async def test_image_rejection_does_not_blame_chat_model(hass, task_entry, error_backend, kind):
+    planned, requests = error_backend
+    replies = {
+        "named": httpx.Response(400, json={
+            "detail": "The 'gpt-image-2' model is not supported when using Codex "
+            "with a ChatGPT account.",
+        }),
+        "code": httpx.Response(404, json={"error": {"code": "model_not_found"}}),
+        "stream": failure("model_not_found"),
+    }
+    planned.append((MODEL_PATH, replies[kind]))
+    with pytest.raises(HomeAssistantError) as caught:
+        await hass.services.async_call(
+            "ai_task", "generate_image",
+            {"task_name": "Test", "entity_id": ENTITY_ID, "instructions": "Draw a circle."},
+            blocking=True, return_response=True,
+        )
+    assert str(caught.value) == "A model required for image generation is unavailable."
+    assert [path for path, _ in requests] == [MODEL_PATH]
+    assert not hass.config_entries.flow.async_progress()
