@@ -3,6 +3,8 @@ from __future__ import annotations
 import copy
 import logging
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -17,7 +19,6 @@ from homeassistant.util.json import json_loads
 
 from .codex_auth import (
     CodexAuthClient,
-    CodexAuthTemporaryError,
     CodexReauthRequiredError,
     CodexTokenSet,
 )
@@ -132,8 +133,8 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
                 )
         try:
             answers = parse_decisions(text, task.questions)
-        except (ValueError, TypeError, OverflowError) as err:
-            raise HomeAssistantError("Invalid experimental Codex evaluation response") from err
+        except (ValueError, TypeError, OverflowError):
+            raise HomeAssistantError("Invalid experimental Codex evaluation response") from None
 
         native = {}
         for key, answer in answers.items():
@@ -162,6 +163,63 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
             data=_structured_data_from_text(text, task.structure),
         )
 
+    @asynccontextmanager
+    async def _async_task_request(
+        self,
+        *,
+        image_chat_model: str | None = None,
+    ) -> AsyncIterator[tuple[CodexAuthClient, CodexTokenSet, CodexClient]]:
+        """Keep backend failures private across authentication, request and retry."""
+        http_client = get_async_client(self.hass)
+        auth_client = CodexAuthClient(http_client=http_client)
+        try:
+            tokens = await runtime_token_coordinator(self.entry).resolve(
+                lambda: self.entry.data,
+                auth_client=auth_client,
+                async_update_entry_data=lambda data: self.hass.config_entries.async_update_entry(
+                    self.entry,
+                    data=data,
+                ),
+            )
+            usage = runtime_token_coordinator(self.entry).usage_tracker
+            codex = CodexClient(
+                http_client=http_client,
+                access_token=tokens.access_token,
+                session_id=codex_session_id(self.subentry.subentry_id),
+                on_usage=usage.record_turn_usage,
+                on_rate_limits=(
+                    usage.passive_quota_recorder()
+                    if tokens.access_token == self.entry.data.get("access_token")
+                    else None
+                ),
+            )
+            yield auth_client, tokens, codex
+        except CodexModelUnavailableError as err:
+            if image_chat_model is not None and err.rejected_model != image_chat_model:
+                raise HomeAssistantError(
+                    "A model required for image generation is unavailable."
+                ) from None
+            raise HomeAssistantError(_MODEL_UNAVAILABLE_MESSAGE) from None
+        except CodexRateLimitError:
+            LOGGER.warning("Codex Assist AI Task hit a usage or rate limit")
+            raise HomeAssistantError(_RATE_LIMIT_MESSAGE) from None
+        except CodexReauthRequiredError:
+            LOGGER.warning("Codex Assist AI Task needs reauthentication")
+            self.entry.async_start_reauth(self.hass)
+            raise HomeAssistantError(
+                "Codex Assist needs you to sign in again. Open Home Assistant "
+                "repairs or the integration page to reauthenticate."
+            ) from None
+        except (httpx.HTTPError, RuntimeError, ValueError, TypeError) as err:
+            prefix = (
+                "Codex Assist image generation"
+                if image_chat_model is not None
+                else "Codex Assist AI Task"
+            )
+            message = request_failure_text(prefix, err)
+            LOGGER.error("%s", message)
+            raise HomeAssistantError(message) from None
+
     async def _async_generate_text(
         self,
         chat_log: conversation.ChatLog,
@@ -177,43 +235,7 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
         reasoning_summary = settings.get("reasoning_summary", DEFAULT_REASONING_SUMMARY)
         text_verbosity = settings.get("text_verbosity", DEFAULT_TEXT_VERBOSITY)
 
-        http_client = get_async_client(self.hass)
-        auth_client = CodexAuthClient(http_client=http_client)
-        try:
-            tokens = await runtime_token_coordinator(self.entry).resolve(
-                lambda: self.entry.data,
-                auth_client=auth_client,
-                async_update_entry_data=lambda data: self.hass.config_entries.async_update_entry(
-                    self.entry,
-                    data=data,
-                ),
-            )
-        except CodexReauthRequiredError as err:
-            LOGGER.warning("Codex Assist AI Task authentication failed: %s", err)
-            self.entry.async_start_reauth(self.hass)
-            raise HomeAssistantError(
-                "Codex Assist needs you to sign in again. Open Home Assistant "
-                "repairs or the integration page to reauthenticate."
-            ) from err
-        except (CodexAuthTemporaryError, RuntimeError) as err:
-            LOGGER.exception("Codex Assist AI Task authentication failed")
-            raise HomeAssistantError(
-                request_failure_text("Codex Assist AI Task failed", err)
-            ) from err
-
-        usage = runtime_token_coordinator(self.entry).usage_tracker
-        codex = CodexClient(
-            http_client=http_client,
-            access_token=tokens.access_token,
-            session_id=codex_session_id(self.subentry.subentry_id),
-            on_usage=usage.record_turn_usage,
-            on_rate_limits=(
-                usage.passive_quota_recorder()
-                if tokens.access_token == self.entry.data.get("access_token")
-                else None
-            ),
-        )
-        try:
+        async with self._async_task_request() as (auth_client, tokens, codex):
             if task is not None:
                 text_format = _structured_output_format(task, chat_log)
             await _run_codex_ai_task_chat_log(
@@ -232,28 +254,6 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
                 text_format=text_format,
                 web_search=web_search,
             )
-        except CodexModelUnavailableError as err:
-            raise HomeAssistantError(_MODEL_UNAVAILABLE_MESSAGE) from err
-        except CodexRateLimitError as err:
-            LOGGER.warning("Codex Assist AI Task hit usage or rate limit: %s", err)
-            raise HomeAssistantError(_RATE_LIMIT_MESSAGE) from err
-        except (httpx.HTTPError, RuntimeError) as err:
-            if isinstance(err, CodexReauthRequiredError):
-                LOGGER.warning("Codex Assist AI Task needs reauth after auth retry: %s", err)
-                self.entry.async_start_reauth(self.hass)
-                raise HomeAssistantError(
-                    "Codex Assist needs you to sign in again. Open Home Assistant "
-                    "repairs or the integration page to reauthenticate."
-                ) from err
-            LOGGER.exception("Codex Assist AI Task model request failed")
-            raise HomeAssistantError(
-                request_failure_text("Codex Assist AI Task failed", err)
-            ) from err
-        except (ValueError, TypeError) as err:
-            LOGGER.exception("Codex Assist AI Task response handling failed")
-            raise HomeAssistantError(
-                f"Codex Assist AI Task response handling failed: {err}"
-            ) from err
 
         if not isinstance(chat_log.content[-1], conversation.AssistantContent):
             raise HomeAssistantError("Codex Assist AI Task did not produce a response")
@@ -271,43 +271,9 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
         image_model = settings.get(CONF_IMAGE_MODEL, DEFAULT_IMAGE_MODEL)
         image_size = settings.get(CONF_IMAGE_SIZE, DEFAULT_IMAGE_SIZE)
 
-        http_client = get_async_client(self.hass)
-        auth_client = CodexAuthClient(http_client=http_client)
-        try:
-            tokens = await runtime_token_coordinator(self.entry).resolve(
-                lambda: self.entry.data,
-                auth_client=auth_client,
-                async_update_entry_data=lambda data: self.hass.config_entries.async_update_entry(
-                    self.entry,
-                    data=data,
-                ),
-            )
-        except CodexReauthRequiredError as err:
-            LOGGER.warning("Codex Assist AI Task authentication failed: %s", err)
-            self.entry.async_start_reauth(self.hass)
-            raise HomeAssistantError(
-                "Codex Assist needs you to sign in again. Open Home Assistant "
-                "repairs or the integration page to reauthenticate."
-            ) from err
-        except (CodexAuthTemporaryError, RuntimeError) as err:
-            LOGGER.exception("Codex Assist AI Task authentication failed")
-            raise HomeAssistantError(
-                request_failure_text("Codex Assist image generation failed", err)
-            ) from err
-
-        usage = runtime_token_coordinator(self.entry).usage_tracker
-        codex = CodexClient(
-            http_client=http_client,
-            access_token=tokens.access_token,
-            session_id=codex_session_id(self.subentry.subentry_id),
-            on_usage=usage.record_turn_usage,
-            on_rate_limits=(
-                usage.passive_quota_recorder()
-                if tokens.access_token == self.entry.data.get("access_token")
-                else None
-            ),
-        )
-        try:
+        async with self._async_task_request(
+            image_chat_model=chat_model
+        ) as (auth_client, tokens, codex):
             result = await _generate_codex_ai_task_image(
                 hass=self.hass,
                 entry=self.entry,
@@ -320,36 +286,6 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
                 image_model=image_model,
                 image_size=image_size,
             )
-        except CodexModelUnavailableError as err:
-            if err.rejected_model != chat_model:
-                raise HomeAssistantError(
-                    "A model required for image generation is unavailable."
-                ) from err
-            raise HomeAssistantError(_MODEL_UNAVAILABLE_MESSAGE) from err
-        except CodexRateLimitError as err:
-            LOGGER.warning(
-                "Codex Assist AI Task image generation hit usage or rate limit: %s",
-                err,
-            )
-            raise HomeAssistantError(_RATE_LIMIT_MESSAGE) from err
-        except (httpx.HTTPError, RuntimeError) as err:
-            if isinstance(err, CodexReauthRequiredError):
-                LOGGER.warning(
-                    "Codex Assist AI Task image generation needs reauth after auth retry: %s",
-                    err,
-                )
-                self.entry.async_start_reauth(self.hass)
-                raise HomeAssistantError(
-                    "Codex Assist needs you to sign in again. Open Home Assistant "
-                    "repairs or the integration page to reauthenticate."
-                ) from err
-            LOGGER.exception("Codex Assist AI Task image request failed")
-            raise HomeAssistantError(
-                request_failure_text("Codex Assist image generation failed", err)
-            ) from err
-        except (ValueError, TypeError) as err:
-            LOGGER.exception("Codex Assist AI Task image response handling failed")
-            raise HomeAssistantError(f"Codex Assist image response handling failed: {err}") from err
 
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(
@@ -416,13 +352,9 @@ async def _run_codex_ai_task_chat_log(
             if not err.retry_allowed:
                 raise
             LOGGER.warning(
-                "Codex Assist AI Task access token was rejected; refreshing and retrying once: %s",
-                err,
+                "Codex Assist AI Task access token was rejected. Refreshing and retrying once."
             )
-            try:
-                tokens = await _refresh_runtime_tokens(hass, entry, auth_client, tokens)
-            except CodexReauthRequiredError:
-                raise
+            tokens = await _refresh_runtime_tokens(hass, entry, auth_client, tokens)
             codex = codex.with_access_token(tokens.access_token)
             try:
                 await _stream_codex_turn_into_chat_log(
@@ -448,10 +380,10 @@ async def _run_codex_ai_task_chat_log(
                     text_format=text_format,
                     allow_tools=allow_tools,
                 )
-            except CodexAuthenticationError as retry_err:
+            except CodexAuthenticationError:
                 raise CodexReauthRequiredError(
                     "Codex access token was rejected after refresh"
-                ) from retry_err
+                ) from None
         return bool(chat_log.unresponded_tool_results)
 
     await _run_tool_rounds(
@@ -482,11 +414,9 @@ async def _generate_codex_ai_task_image(
             image_model=image_model,
             size=image_size,
         )
-    except CodexAuthenticationError as err:
+    except CodexAuthenticationError:
         LOGGER.warning(
-            "Codex Assist AI Task image access token was rejected; "
-            "refreshing and retrying once: %s",
-            err,
+            "Codex Assist AI Task image access token was rejected. Refreshing and retrying once."
         )
         tokens = await _refresh_runtime_tokens(hass, entry, auth_client, tokens)
         codex = codex.with_access_token(tokens.access_token)
@@ -498,10 +428,10 @@ async def _generate_codex_ai_task_image(
                 image_model=image_model,
                 size=image_size,
             )
-        except CodexAuthenticationError as retry_err:
+        except CodexAuthenticationError:
             raise CodexReauthRequiredError(
                 "Codex image access token was rejected after refresh"
-            ) from retry_err
+            ) from None
 
 
 def _web_search_enabled(
@@ -600,18 +530,15 @@ def _structured_data_from_text(text: str, structure: Any | None) -> Any:
         return text
     try:
         data = json_loads(text)
-    except ValueError as err:
-        LOGGER.error(
-            "Failed to parse Codex Assist AI Task JSON response (%s chars)",
-            len(text),
-        )
-        raise HomeAssistantError("Codex Assist AI Task returned invalid JSON") from err
+    except ValueError:
+        LOGGER.error("Failed to parse Codex Assist AI Task JSON response")
+        raise HomeAssistantError("Codex Assist AI Task returned invalid JSON") from None
     try:
         return structure(_remove_optional_null_values(data, structure))
-    except vol.Invalid as err:
+    except vol.Invalid:
         raise HomeAssistantError(
             "Codex Assist AI Task response did not match the requested structure"
-        ) from err
+        ) from None
 
 
 def _remove_optional_null_values(data: Any, structure: Any) -> Any:
