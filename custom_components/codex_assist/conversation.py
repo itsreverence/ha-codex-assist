@@ -53,6 +53,7 @@ from .config_flow import (
     SUBENTRY_CONVERSATION,
 )
 from .entity import CodexAssistSubentryEntity
+from .error_formatting import ImageAttachmentError
 from .schema_compat import to_openapi
 
 MAX_TOOL_ITERATIONS = 5
@@ -618,19 +619,25 @@ def _image_attachments_for_codex(attachments: Any) -> list[tuple[str, bytes]]:
             continue
         path = getattr(attachment, "path", None)
         if path is None:
-            raise ValueError("Codex Assist could not read an image attachment")
+            raise ImageAttachmentError("Codex Assist could not read an image attachment")
         try:
             size = path.stat().st_size
         except OSError:
-            raise ValueError("Codex Assist could not read an image attachment") from None
+            raise ImageAttachmentError("Codex Assist could not read an image attachment") from None
         if size > MAX_IMAGE_ATTACHMENT_BYTES:
-            raise ValueError("Codex Assist image attachment exceeds the 10 MiB per-file limit")
+            raise ImageAttachmentError(
+                "Codex Assist image attachment exceeds the 10 MiB per-file limit"
+            )
         candidates.append((mime_type, path, size))
 
     if len(candidates) > MAX_IMAGE_ATTACHMENTS:
-        raise ValueError(f"Codex Assist accepts at most {MAX_IMAGE_ATTACHMENTS} image attachments")
+        raise ImageAttachmentError(
+            f"Codex Assist accepts at most {MAX_IMAGE_ATTACHMENTS} image attachments"
+        )
     if sum(size for _, _, size in candidates) > MAX_TOTAL_IMAGE_ATTACHMENT_BYTES:
-        raise ValueError("Codex Assist image attachments exceed the total attachment size limit")
+        raise ImageAttachmentError(
+            "Codex Assist image attachments exceed the total attachment size limit"
+        )
 
     images: list[tuple[str, bytes]] = []
     total_bytes = 0
@@ -641,11 +648,13 @@ def _image_attachments_for_codex(attachments: Any) -> list[tuple[str, bytes]]:
             with path.open("rb") as attachment_file:
                 data = attachment_file.read(read_limit + 1)
         except OSError:
-            raise ValueError("Codex Assist could not read an image attachment") from None
+            raise ImageAttachmentError("Codex Assist could not read an image attachment") from None
         if len(data) > MAX_IMAGE_ATTACHMENT_BYTES:
-            raise ValueError("Codex Assist image attachment grew beyond the per-file size limit")
+            raise ImageAttachmentError(
+                "Codex Assist image attachment grew beyond the per-file size limit"
+            )
         if len(data) > remaining_bytes:
-            raise ValueError(
+            raise ImageAttachmentError(
                 "Codex Assist image attachments exceed the total attachment size limit"
             )
         total_bytes += len(data)

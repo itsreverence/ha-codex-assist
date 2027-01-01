@@ -477,7 +477,6 @@ async def test_rejected_model_identifies_ai_task_setting(hass, task_entry, error
         assert invalid_error.value.__cause__ is None
 
 
-
 @pytest.mark.parametrize("kind", ["named", "code", "stream"])
 async def test_image_rejection_does_not_blame_chat_model(hass, task_entry, error_backend, kind):
     planned, requests = error_backend

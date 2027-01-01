@@ -101,7 +101,7 @@ async def test_late_index_alias_rejects_reordered_answer(
         assert speech == "Sorry, I couldn't complete that."
         assert not result.response.card
     else:
-        with pytest.raises(HomeAssistantError, match="Codex returned inconsistent answer text"):
+        with pytest.raises(HomeAssistantError, match="failed during the model request"):
             await ai_task.async_generate_data(
                 hass, task_name="Test", instructions="Give a test answer.",
                 entity_id="ai_task.codex_assist_ai_task",
@@ -221,7 +221,7 @@ async def test_delivered_order_controls_success_and_native_state(
             assert speech == expected
         assert not result.response.card
     elif expected is None:
-        with pytest.raises(HomeAssistantError, match="Codex returned inconsistent answer text"):
+        with pytest.raises(HomeAssistantError, match="failed during the model request"):
             await ai_task.async_generate_data(
                 hass, task_name="Test", instructions="Give a test answer.",
                 entity_id="ai_task.codex_assist_ai_task",
@@ -310,7 +310,7 @@ async def test_anonymous_delta_controls_native_commit_without_source_card(
             assert speech == expected
             assert not result.response.card
     elif expected is None:
-        with pytest.raises(HomeAssistantError, match="Codex returned inconsistent answer text"):
+        with pytest.raises(HomeAssistantError, match="failed during the model request"):
             await ai_task.async_generate_data(
                 hass, task_name="Test", instructions="Give a test answer.",
                 entity_id="ai_task.codex_assist_ai_task",
@@ -346,7 +346,7 @@ async def test_silent_completed_response_is_failure(
         assert result.response.speech["plain"]["speech"] == "Sorry, I couldn't complete that."
         assert not result.response.card
     else:
-        with pytest.raises(HomeAssistantError, match="Codex returned no answer text"):
+        with pytest.raises(HomeAssistantError, match="failed during the model request"):
             await ai_task.async_generate_data(
                 hass, task_name="Test", instructions="Give a test answer.",
                 entity_id="ai_task.codex_assist_ai_task",
@@ -385,7 +385,7 @@ async def test_incomplete_text_is_reported_as_failure(hass, task_entry, stream_b
         )
         assert result.response.speech["plain"]["speech"] == "Sorry, I couldn't complete that."
     else:
-        with pytest.raises(HomeAssistantError, match="before response.completed"):
+        with pytest.raises(HomeAssistantError, match="failed during the model request"):
             await ai_task.async_generate_data(
                 hass, task_name="Test", instructions="Give a test answer.",
                 entity_id="ai_task.codex_assist_ai_task",
@@ -405,7 +405,7 @@ async def test_incomplete_image_is_not_persisted(
         "type": "response.output_item.done",
         "item": {"type": "image_generation_call", "result": encoded},
     })
-    with pytest.raises(HomeAssistantError, match="before response.completed"):
+    with pytest.raises(HomeAssistantError, match="failed during the model request"):
         await hass.services.async_call("ai_task", "generate_image", {
             "task_name": "Test", "instructions": "Draw a test image.",
             "entity_id": "ai_task.codex_assist_ai_task",

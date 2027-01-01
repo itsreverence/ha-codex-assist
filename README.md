@@ -122,6 +122,7 @@ If a response ends before it completes, Codex Assist reports a failure. Part of 
 - Each Assist request sends your message and the instructions Home Assistant builds for the model to the Codex service. Those instructions include an overview of your exposed entities. In Home Assistant 2026.10 the overview has names, areas, and aliases, and current states are sent only when the model asks for them. Other versions can differ. Expose only what you are comfortable sharing.
 - Keep locks, alarms, garage doors, water shutoff valves, covers, and other sensitive devices unexposed unless you want Assist to control them.
 - Hosted web search also sends the model's search queries to the Codex backend. AI Task prompts and supported attachments are sent when you run those tasks.
+- When an AI Task fails, Codex Assist omits backend error text from the service error and its logs. Home Assistant manages its own chat logs.
 - The usage sensors ask the Codex service for your account's usage about every 15 minutes. The request carries no Home Assistant data, and Codex Assist reads only the quota from the reply, not your email or account IDs.
 - Diagnostics redact access tokens, refresh tokens, and prompts. Review them before you share them.
 

@@ -55,7 +55,7 @@ def test_structured_data_from_text_rejects_invalid_json_when_structure_requested
             "not json", ai_task_module.vol.Schema({"state": str})
         )
     assert "not json" not in caplog.text
-    assert "Failed to parse Codex Assist AI Task JSON response (8 chars)" in caplog.text
+    assert "Failed to parse Codex Assist AI Task JSON response" in caplog.text
 
 
 def test_structured_data_from_text_validates_requested_structure(ai_task_module):
@@ -209,7 +209,7 @@ async def test_ai_task_generate_data_reports_temporary_auth_without_reauth(
         lambda entry: FailingCoordinator(),
     )
 
-    with pytest.raises(RuntimeError, match="rate limited"):
+    with pytest.raises(RuntimeError, match="failed during authentication"):
         await entity._async_generate_data(task, chat_log)
 
     assert entry.reauth_started is False
