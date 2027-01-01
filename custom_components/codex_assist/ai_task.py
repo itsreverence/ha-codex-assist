@@ -321,6 +321,10 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
                 image_size=image_size,
             )
         except CodexModelUnavailableError as err:
+            if err.rejected_model != chat_model:
+                raise HomeAssistantError(
+                    "A model required for image generation is unavailable."
+                ) from err
             raise HomeAssistantError(_MODEL_UNAVAILABLE_MESSAGE) from err
         except CodexRateLimitError as err:
             LOGGER.warning(

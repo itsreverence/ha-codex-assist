@@ -804,6 +804,10 @@ class CodexRateLimitError(RuntimeError):
 class CodexModelUnavailableError(RuntimeError):
     """The account cannot use the requested model."""
 
+    def __init__(self, *, rejected_model: str | None) -> None:
+        super().__init__("The selected model is unavailable.")
+        self.rejected_model = rejected_model
+
 
 _RATE_LIMIT_ERROR_CODES = frozenset(
     {
@@ -830,14 +834,14 @@ def _responses_exception(status: int, error: CodexResponseError) -> RuntimeError
         return CodexAuthenticationError(f"Codex authentication failed: {error.detail}")
     if _is_rate_limit_response(status, error):
         return CodexRateLimitError(f"Codex usage limit or rate limit reached: {error.detail}")
+    match = re.fullmatch(
+        r"The '([^']+)' model is not supported when using Codex with a ChatGPT account\.?",
+        error.detail.strip(),
+    )
     if error.code in {"model_not_found", "model_not_supported", "unsupported_model"} or (
-        status in {200, 400}
-        and re.fullmatch(
-            r"The '[^']+' model is not supported when using Codex with a ChatGPT account\.?",
-            error.detail.strip(),
-        )
+        status in {200, 400} and match
     ):
-        return CodexModelUnavailableError("The selected model is unavailable.")
+        return CodexModelUnavailableError(rejected_model=match.group(1) if match else None)
     return None
 
 
