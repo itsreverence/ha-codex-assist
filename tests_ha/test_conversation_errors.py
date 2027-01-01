@@ -5,6 +5,7 @@ import base64
 import json
 import logging
 import re
+import traceback
 from pathlib import Path
 
 import httpx
@@ -315,6 +316,119 @@ async def test_conversation_sends_error_guidance_with_custom_prompt(
     assert [path for path, _ in requests] == [MODEL_PATH]
 
 
+async def task_service_data(hass, task_entry, service):
+    data = {"task_name": "Test", "entity_id": ENTITY_ID}
+    if service == "evaluate":
+        if not hasattr(ai_task.AITaskEntityFeature, "EVALUATE"):
+            pytest.skip("HA does not support evaluation")
+        await update_settings(hass, task_entry, "ai_task_data", experimental_evaluation=True)
+        data.update(state="Red", questions={"red": {"type": "noul", "instructions": "Red?"}})
+    else:
+        data["instructions"] = "Test"
+    return data
+
+
+def assert_private_task_error(caplog, error, *markers):
+    records = [record for record in caplog.records
+               if record.name.startswith("custom_components.codex_assist")]
+    logs = "\n".join(logging.Formatter().format(record) for record in records)
+    trace = "".join(traceback.format_exception(error))
+    for marker in (*MARKERS, *markers):
+        assert marker not in str(error)
+        assert marker not in trace
+        assert marker not in logs
+    assert error.__cause__ is None
+    assert all(record.exc_info is None and record.stack_info is None for record in records)
+
+
+@pytest.mark.parametrize("service", ["generate_data", "generate_image", "evaluate"])
+@pytest.mark.parametrize("kind", ["http", "stream", "quota", "transport", "validation"])
+async def test_ai_task_errors_hide_backend_details(
+    hass, task_entry, error_backend, caplog, service, kind,
+):
+    data = await task_service_data(hass, task_entry, service)
+    planned, requests = error_backend
+    replies = {
+        "http": httpx.Response(400, json={"detail": MARKERS[0]}),
+        "stream": failure(),
+        "quota": httpx.Response(429, text=MARKERS[0]),
+        "transport": chained(httpx.ReadError),
+        "validation": chained(ValueError),
+    }
+    planned.append((MODEL_PATH, replies[kind]))
+    caplog.clear()
+    with pytest.raises(HomeAssistantError) as caught:
+        await hass.services.async_call(
+            "ai_task", service, data, blocking=True, return_response=True,
+        )
+    assert [path for path, _ in requests] == [MODEL_PATH]
+    assert not hass.config_entries.flow.async_progress()
+    assert_private_task_error(caplog, caught.value)
+    assert "Codex Assist" in caplog.text
+    expected = "usage limit" if kind == "quota" else "failed"
+    assert expected in str(caught.value)
+
+
+@pytest.mark.parametrize("service", ["generate_data", "generate_image"])
+@pytest.mark.parametrize("stage", ["resolve", "refresh", "retry"])
+async def test_ai_task_auth_errors_hide_each_rejection(
+    hass, task_entry, error_backend, caplog, service, stage,
+):
+    planned, requests = error_backend
+    if stage == "resolve":
+        payload = base64.urlsafe_b64encode(b'{"exp": 0}').decode().rstrip("=")
+        hass.config_entries.async_update_entry(task_entry, data={
+            **task_entry.data, "access_token": f"header.{payload}.signature",
+        })
+    else:
+        planned.append((MODEL_PATH, httpx.Response(401, text="synthetic-first-rejection")))
+    if stage == "retry":
+        planned.extend([
+            (TOKEN_PATH, httpx.Response(200, json={
+                "access_token": "test-refreshed", "refresh_token": "test-rotated",
+            })),
+            (MODEL_PATH, failure("token_invalidated")),
+        ])
+    else:
+        planned.append((TOKEN_PATH, chained(httpx.ReadTimeout)))
+    expected_paths = [path for path, _ in planned]
+    data = await task_service_data(hass, task_entry, service)
+    caplog.clear()
+    with pytest.raises(HomeAssistantError) as caught:
+        await hass.services.async_call(
+            "ai_task", service, data, blocking=True, return_response=True,
+        )
+    await hass.async_block_till_done()
+    assert [path for path, _ in requests] == expected_paths
+    assert len(hass.config_entries.flow.async_progress()) == (1 if stage == "retry" else 0)
+    assert_private_task_error(caplog, caught.value, "synthetic-first-rejection")
+    expected = "sign in again" if stage == "retry" else "failed"
+    assert expected in str(caught.value)
+
+
+@pytest.mark.parametrize("reply,expected", [
+    ("synthetic-invalid-json", "invalid JSON"),
+    ('{"synthetic-unexpected-key":1}', "did not match the requested structure"),
+])
+async def test_ai_task_validation_hides_response(
+    hass, task_entry, error_backend, caplog, reply, expected,
+):
+    planned, requests = error_backend
+    event = {"type": "response.output_text.delta", "delta": reply}
+    planned.append((MODEL_PATH, sse(event, COMPLETED)))
+    with pytest.raises(HomeAssistantError, match=expected) as caught:
+        await hass.services.async_call(
+            "ai_task", "generate_data", {
+                "task_name": "Test", "entity_id": ENTITY_ID, "instructions": "Test",
+                "structure": {"color": {"required": True, "selector": {"text": {}}}},
+            }, blocking=True, return_response=True,
+        )
+    assert [path for path, _ in requests] == [MODEL_PATH]
+    assert_private_task_error(
+        caplog, caught.value, "synthetic-invalid-json", "synthetic-unexpected-key",
+    )
+
+
 def rejected_model():
     return httpx.Response(400, json={
         "detail": "The 'gpt-5.4' model is not supported when using Codex with a ChatGPT account.",
@@ -338,14 +452,7 @@ async def test_rejected_model_guides_voice_without_retry(
 
 @pytest.mark.parametrize("service", ["generate_data", "generate_image", "evaluate"])
 async def test_rejected_model_identifies_ai_task_setting(hass, task_entry, error_backend, service):
-    data = {"task_name": "Test", "entity_id": ENTITY_ID}
-    if service == "evaluate":
-        if not hasattr(ai_task.AITaskEntityFeature, "EVALUATE"):
-            pytest.skip("HA does not support evaluation")
-        await update_settings(hass, task_entry, "ai_task_data", experimental_evaluation=True)
-        data.update(state="Red", questions={"red": {"type": "noul", "instructions": "Red?"}})
-    else:
-        data["instructions"] = "Test"
+    data = await task_service_data(hass, task_entry, service)
     planned, requests = error_backend
     planned.append((MODEL_PATH, rejected_model()))
     with pytest.raises(HomeAssistantError) as caught:
@@ -354,10 +461,21 @@ async def test_rejected_model_identifies_ai_task_setting(hass, task_entry, error
         )
     assert [path for path, _ in requests] == [MODEL_PATH]
     assert not hass.config_entries.flow.async_progress()
+    assert caught.value.__cause__ is None
     assert str(caught.value) == (
         "The selected model is unavailable. Open Codex Assist settings for the AI Task "
         "entity and choose a different Chat model under Everyday settings."
     )
+
+    if service == "evaluate":
+        invalid = {"type": "response.output_text.delta", "delta": '{"red":2}'}
+        planned.append((MODEL_PATH, sse(invalid, COMPLETED)))
+        with pytest.raises(HomeAssistantError, match="Invalid experimental") as invalid_error:
+            await hass.services.async_call(
+                "ai_task", service, data, blocking=True, return_response=True,
+            )
+        assert invalid_error.value.__cause__ is None
+
 
 
 @pytest.mark.parametrize("kind", ["named", "code", "stream"])
@@ -378,6 +496,7 @@ async def test_image_rejection_does_not_blame_chat_model(hass, task_entry, error
             {"task_name": "Test", "entity_id": ENTITY_ID, "instructions": "Draw a circle."},
             blocking=True, return_response=True,
         )
+    assert caught.value.__cause__ is None
     assert str(caught.value) == "A model required for image generation is unavailable."
     assert [path for path, _ in requests] == [MODEL_PATH]
     assert not hass.config_entries.flow.async_progress()
