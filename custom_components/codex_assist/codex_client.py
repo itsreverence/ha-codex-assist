@@ -515,12 +515,8 @@ class CodexClient:
             self._observe_headers(response)
             if response.status_code != 200:
                 error = await _stream_response_error(response)
-                if response.status_code == 401 or error.code == "token_invalidated":
-                    raise CodexAuthenticationError(f"Codex authentication failed: {error.detail}")
-                if _is_rate_limit_response(response.status_code, error):
-                    raise CodexRateLimitError(
-                        f"Codex usage limit or rate limit reached: {error.detail}"
-                    )
+                if failure := _responses_exception(response.status_code, error):
+                    raise failure
                 raise RuntimeError(
                     f"Codex request failed with status {response.status_code}: {error.detail}"
                 )
@@ -574,12 +570,8 @@ class CodexClient:
             self._observe_headers(response)
             if response.status_code != 200:
                 error = await _stream_response_error(response)
-                if response.status_code == 401 or error.code == "token_invalidated":
-                    raise CodexAuthenticationError(f"Codex authentication failed: {error.detail}")
-                if _is_rate_limit_response(response.status_code, error):
-                    raise CodexRateLimitError(
-                        f"Codex usage limit or rate limit reached: {error.detail}"
-                    )
+                if failure := _responses_exception(response.status_code, error):
+                    raise failure
                 raise RuntimeError(
                     f"Codex image request failed with status {response.status_code}: {error.detail}"
                 )
@@ -809,6 +801,14 @@ class CodexRateLimitError(RuntimeError):
     """Raised when Codex rejects a request due to usage or rate limits."""
 
 
+class CodexModelUnavailableError(RuntimeError):
+    """The account cannot use the requested model."""
+
+    def __init__(self, *, rejected_model: str | None) -> None:
+        super().__init__("The selected model is unavailable.")
+        self.rejected_model = rejected_model
+
+
 _RATE_LIMIT_ERROR_CODES = frozenset(
     {
         "rate_limit_exceeded",
@@ -829,6 +829,22 @@ class CodexResponseError:
     code: str | None = None
 
 
+def _responses_exception(status: int, error: CodexResponseError) -> RuntimeError | None:
+    if status == 401 or error.code == "token_invalidated":
+        return CodexAuthenticationError(f"Codex authentication failed: {error.detail}")
+    if _is_rate_limit_response(status, error):
+        return CodexRateLimitError(f"Codex usage limit or rate limit reached: {error.detail}")
+    match = re.fullmatch(
+        r"The '([^']+)' model is not supported when using Codex with a ChatGPT account\.?",
+        error.detail.strip(),
+    )
+    if error.code in {"model_not_found", "model_not_supported", "unsupported_model"} or (
+        status in {200, 400} and match
+    ):
+        return CodexModelUnavailableError(rejected_model=match.group(1) if match else None)
+    return None
+
+
 def _response_error(text: str) -> CodexResponseError:
     try:
         payload = json.loads(text)
@@ -843,6 +859,9 @@ def _response_error(text: str) -> CodexResponseError:
                 message if isinstance(message, str) else "unknown error",
                 code_value if isinstance(code_value, str) else None,
             )
+        code = payload.get("code")
+        if isinstance(code, str):
+            return CodexResponseError(detail if isinstance(detail, str) else code, code)
         if isinstance(detail, str):
             return CodexResponseError(detail)
     return CodexResponseError(text[:500] if text else "unknown error")
@@ -891,10 +910,8 @@ def _stream_event_exception(event: dict[str, Any]) -> RuntimeError | None:
     else:
         return None
 
-    if error.code == "token_invalidated":
-        return CodexAuthenticationError(f"Codex authentication failed: {error.detail}")
-    if _is_rate_limit_response(200, error):
-        return CodexRateLimitError(f"Codex usage limit or rate limit reached: {error.detail}")
+    if failure := _responses_exception(200, error):
+        return failure
     return RuntimeError(
         error.detail if event_type == "error" else f"Codex stream failed: {error.detail}"
     )

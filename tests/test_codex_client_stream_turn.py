@@ -6,6 +6,7 @@ import pytest
 from custom_components.codex_assist.codex_client import (
     CodexAuthenticationError,
     CodexClient,
+    CodexModelUnavailableError,
     CodexRateLimitError,
     CodexResponseItemDelta,
     CodexTextDelta,
@@ -424,6 +425,15 @@ async def test_stream_turn_posts_codex_responses_request():
     (403, {"detail": {"code": "usage_limit_reached", "message": "Synthetic rejection"}},
      CodexRateLimitError),
     (400, {"detail": "Synthetic rejection"}, RuntimeError),
+    (400, {"detail": "Synthetic rejection: this model does not support tools"}, RuntimeError),
+    (400, {"code": "model_not_found_extra", "message": "Synthetic rejection"}, RuntimeError),
+    (401, {"code": "model_not_found", "message": "Synthetic rejection"}, CodexAuthenticationError),
+    (429, {"code": "model_not_found", "message": "Synthetic rejection"}, CodexRateLimitError),
+    (404, {"error": {"code": "model_not_found", "message": "Synthetic rejection"}},
+     CodexModelUnavailableError),
+    (400, {"code": "unsupported_model", "message": "Synthetic rejection"},
+     CodexModelUnavailableError),
+    (400, {"detail": {"code": "model_not_supported"}}, CodexModelUnavailableError),
 ])
 async def test_stream_turn_classifies_http_error_status(status, body, error):
     async with httpx.AsyncClient(transport=httpx.MockTransport(
@@ -439,7 +449,10 @@ async def test_stream_turn_classifies_http_error_status(status, body, error):
                 pass
 
     assert type(caught.value) is error
-    assert "Synthetic rejection" in str(caught.value)
+    if error is CodexModelUnavailableError:
+        assert str(caught.value) == "The selected model is unavailable."
+    else:
+        assert "Synthetic rejection" in str(caught.value)
 
 
 @pytest.mark.asyncio

@@ -25,6 +25,7 @@ from .codex_client import (
     CodexAuthenticationError,
     CodexClient,
     CodexImageResult,
+    CodexModelUnavailableError,
     CodexRateLimitError,
     codex_session_id,
 )
@@ -65,6 +66,10 @@ LOGGER = logging.getLogger(__name__)
 
 AI_TASK_INSTRUCTIONS = "You are a concise Home Assistant AI Task agent."
 
+_MODEL_UNAVAILABLE_MESSAGE = (
+    "The selected model is unavailable. Open Codex Assist settings for the AI Task "
+    "entity and choose a different Chat model under Everyday settings."
+)
 _RATE_LIMIT_MESSAGE = (
     "Codex Assist has hit your ChatGPT/Codex usage limit or is being rate limited. "
     "Wait a while and try again, or check your plan's usage limits."
@@ -227,6 +232,8 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
                 text_format=text_format,
                 web_search=web_search,
             )
+        except CodexModelUnavailableError as err:
+            raise HomeAssistantError(_MODEL_UNAVAILABLE_MESSAGE) from err
         except CodexRateLimitError as err:
             LOGGER.warning("Codex Assist AI Task hit usage or rate limit: %s", err)
             raise HomeAssistantError(_RATE_LIMIT_MESSAGE) from err
@@ -313,6 +320,12 @@ class CodexAssistAITaskEntity(ai_task.AITaskEntity, CodexAssistSubentryEntity):
                 image_model=image_model,
                 image_size=image_size,
             )
+        except CodexModelUnavailableError as err:
+            if err.rejected_model != chat_model:
+                raise HomeAssistantError(
+                    "A model required for image generation is unavailable."
+                ) from err
+            raise HomeAssistantError(_MODEL_UNAVAILABLE_MESSAGE) from err
         except CodexRateLimitError as err:
             LOGGER.warning(
                 "Codex Assist AI Task image generation hit usage or rate limit: %s",

@@ -107,7 +107,7 @@ than silently producing a decision. No web search or device tools are used by ev
   <img src="assets/codex-assist-agents.png" alt="Codex Assist integration page with two conversation agents and one AI Task entity, each with its own model" width="560">
 </p>
 
-**Models.** The chat model comes from your account's own model list. See [Choosing a Model](https://github.com/itsreverence/ha-codex-assist/wiki/Choosing-a-Model) and [Features and Options](https://github.com/itsreverence/ha-codex-assist/wiki/Features-and-Options).
+**Models.** The chat model comes from your account's model list. If Codex rejects the selected chat model, open the affected conversation agent or AI Task entity and choose another **Chat model** under **Everyday settings**. Codex Assist keeps your selection until you change it. For image requests, Codex Assist suggests a change only when the rejection names your chat model. See [Choosing a Model](https://github.com/itsreverence/ha-codex-assist/wiki/Choosing-a-Model) and [Features and Options](https://github.com/itsreverence/ha-codex-assist/wiki/Features-and-Options).
 
 **Usage sensors.** The integration adds a device for the sign-in, separate from the agent devices, with diagnostic sensors for the signed-in account: 5-hour and weekly usage with their reset times, bonus resets, and extra credits (disabled by default). Other sensors count this Home Assistant instance's input, cached input, output, and reasoning tokens, its prompt cache hit rate, and its model requests, and continue after a restart. Quota updates with each request and from a poll about every 15 minutes. It comes from an undocumented Codex service interface and may change.
 
