@@ -454,7 +454,9 @@ async def test_auth_retries_only_before_visible_output(
     ])
 
 
-@pytest.mark.parametrize("ending", ["complete", "incomplete", "flat-error", "nested-error"])
+@pytest.mark.parametrize(
+    "ending", ["complete", "incomplete", "flat-error", "nested-error", "model"]
+)
 async def test_native_tool_executes_only_after_completion(
     hass, task_entry, stream_backend, monkeypatch, ending,
 ):
@@ -490,6 +492,8 @@ async def test_native_tool_executes_only_after_completion(
     complete = ending == "complete"
     if complete:
         events.append(COMPLETED)
+    elif ending == "model":
+        events.append({"type": "error", "code": "model_not_found"})
     elif ending.endswith("error"):
         events.insert(0, TEXT)
         detail = {"code": "token_invalidated", "message": "Synthetic auth rejection"}
@@ -502,8 +506,8 @@ async def test_native_tool_executes_only_after_completion(
     speech = result.response.speech["plain"]["speech"]
     if complete:
         assert speech == "A complete answer."
-    elif ending == "incomplete":
-        assert speech == "Sorry, I couldn't complete that."
+    elif ending == "model":
+        assert "Choose another chat model" in speech
     else:
         assert speech == "Sorry, I couldn't complete that."
     assert requests == ["/backend-api/codex/responses"] * (2 if complete else 1)

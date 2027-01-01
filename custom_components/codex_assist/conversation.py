@@ -28,6 +28,7 @@ from .codex_client import (
     WEB_SEARCH_TOOL_NAME,
     CodexAuthenticationError,
     CodexClient,
+    CodexModelUnavailableError,
     CodexRateLimitError,
     CodexResponseItemDelta,
     CodexStreamDelta,
@@ -281,7 +282,7 @@ class CodexAssistConversationEntity(
                         )
                 if not tool_call_requested:
                     break
-        except CodexRateLimitError as err:
+        except (CodexRateLimitError, CodexModelUnavailableError) as err:
             _log_request_failure(err, stage="model_request", level=logging.WARNING)
             chat_log.async_add_assistant_content_without_tools(
                 conversation.AssistantContent(
@@ -336,6 +337,8 @@ def _log_request_failure(
 
 def _request_failure_text(err: BaseException) -> str:
     """Choose fixed conversation speech without exposing exception details."""
+    if isinstance(err, CodexModelUnavailableError):
+        return "This model is unavailable. Choose another chat model in Codex Assist settings."
     if isinstance(err, CodexRateLimitError):
         return "Codex Assist cannot process this request because of an account or usage limit."
     return "Sorry, I couldn't complete that."
